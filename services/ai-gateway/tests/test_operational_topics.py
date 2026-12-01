@@ -18,6 +18,51 @@ CURRENT = ('TechFlow-Assistant\n부하분산이 호스트 간 VM 분산이라면
 
 
 class OperationalTopicTests(unittest.TestCase):
+    def test_console_display_followup_uses_current_ui_not_old_ccvm_failure(self):
+        question=('[Community 기술지원 제목]\nCCVM 배포중에 오류 문제\n\n'
+                  '[참여자의 최신 추가 정보 또는 질문]\n가상 머신 콘솔 화면 크기를 키우는 방법이 있을까요?\n\n'
+                  '[직전 TechFlow 답변]\nCommand execution test failed; nginx 웹 부하분산')
+        self.assertEqual(('CONSOLE_DISPLAY',),operation_topics(question))
+        self.assertTrue(nonincident_operation(question))
+        terms=feature_source_terms(question)
+        for term in ('systemvm/agent/noVNC/app/ui.js','toggleFullscreen','scaleViewport'):
+            self.assertIn(term,terms)
+        for term in ('insertScvmHost','console proxy','nginx'):
+            self.assertNotIn(term,terms)
+
+    def test_console_scaling_prioritizes_product_control_over_endpoint_transport(self):
+        question='Mold 콘솔 화면 크기를 키우고 싶습니다.'
+        rows=[{'path':'api/CreateConsoleEndpointCmd.java','content':'Mold console endpoint'},
+              {'path':'systemvm/agent/noVNC/app/ui.js','content':'toggleFullscreen scaleViewport'},
+              {'path':'ConsoleAccessManagerImpl.java','content':'console noVNC'}]
+        self.assertEqual(rows[1]['path'],relevant_results(question,rows)[0]['path'])
+        selected=select_context_results(question,{'CLOUD_DIPLO':rows,
+            'CURATED_PLATFORM_REFERENCE':curated_platform_results(question)})
+        self.assertTrue(any('toggleFullscreen' in row.get('content','') for row in selected))
+
+    def test_pinned_console_evidence_keeps_hidden_menu_and_browser_limits(self):
+        refs=curated_platform_results('가상 머신 콘솔 화면 크기를 키우는 방법이 있을까요?')
+        ref=next(row for row in refs if '표시 확대 버튼' in row['symbol'])
+        self.assertEqual('VERIFIED_PRODUCT_SOURCE',ref['sourceKind'])
+        self.assertIn('2a0564fa00987a1127874b954fa85c1cb9832365',ref['path'])
+        for term in ('display:none','Full Screen','Safari','requestFullscreen','게스트 해상도',
+                     'resizeSession','여백','기술지원센터','버튼 위치'):
+            self.assertIn(term,ref['content'])
+
+    def test_console_display_does_not_reclassify_incidents_or_other_resolution(self):
+        for question in ('VM 콘솔 화면을 확대했더니 연결 오류가 발생합니다.',
+                         '콘솔 전체 화면에서 검은 화면만 나옵니다.',
+                         'CCVM 배포중 SSH 키 오류가 발생합니다.',
+                         '게스트 Rocky Linux 해상도를 변경하려면?',
+                         '[최종 Knowledge Base] 콘솔 화면 확대 해결'):
+            self.assertFalse(nonincident_operation(question),question)
+        for question in ('VM 콘솔 전체화면 가능한가요?', 'noVNC local scaling resize 방법'):
+            self.assertIn('CONSOLE_DISPLAY',operation_topics(question))
+
+    def test_generic_console_connection_does_not_select_scaling_reference(self):
+        refs=curated_platform_results('Mold VM 콘솔 연결이 안 됩니다. websocket 인증 오류입니다.')
+        self.assertFalse(any('표시 확대 버튼' in row['symbol'] for row in refs))
+
     def test_community_api_routes_new_operations_through_sources_and_publishes_once(self):
         adapter=MockResponsesAdapter()
         flarum=FlarumClient('http://forum','https://forum',None,True)

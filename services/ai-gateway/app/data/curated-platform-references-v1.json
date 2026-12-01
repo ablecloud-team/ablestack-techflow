@@ -12,6 +12,17 @@
   },
   "entries": [
     {
+      "entryId": "MOLD-CONSOLE-DISPLAY-SCALING-001",
+      "authority": "VERIFIED_PRODUCT_SOURCE",
+      "reviewedBy": "codex-source-review",
+      "reviewedAt": "2026-12-02",
+      "title": "Mold 콘솔의 표시 확대 버튼과 숨겨진 일반 설정 메뉴",
+      "sourceLocator": "https://github.com/ablecloud-team/ablestack-cloud/blob/2a0564fa00987a1127874b954fa85c1cb9832365/systemvm/agent/noVNC/app/ui.js#L1295-L1323",
+      "matchTerms": ["콘솔", "novnc", "noVNC_fullscreen_button", "scaleViewport", "toggleFullscreen"],
+      "requiredTermGroups": [["콘솔", "novnc", "vnc"], ["화면 크기", "크게", "키우", "확대", "축소", "해상도", "전체 화면", "전체화면", "스케일", "scale", "resize", "fullscreen"]],
+      "content": "검토한 Cloud Diplo 커밋2a0564fa00987a1127874b954fa85c1cb9832365의 systemvm/agent/noVNC/vnc.html 61-65행에는 도구 모음 열기/닫기 핸들이 있고150-153행에는 Full Screen 버튼(noVNC_fullscreen_button)이 있다. 같은 파일156-183행의 Settings 및 Scaling Mode/Local Scaling 선택 영역은 display:none 부모 안에 숨겨져 있다. 따라서 일반 noVNC 설명만으로 설정→Scaling Mode 메뉴를 찾으라고 안내하면 안 된다. app/ui.js 138-149행은 Safari가 아니고 Fullscreen API를 지원하는 브라우저에서 이 버튼을 노출한다. 1295-1308행의 toggleFullscreen은 scaleViewport를 토글하고 버튼 선택 표시를 변경한다. 이 제품의 버튼은 이름과 달리 requestFullscreen 호출이 아니라 콘솔 표시 배율을 바꾸는 구현이다. 일반 경로는 Mold에서 해당 VM 콘솔을 열고 창을 넓힌 뒤 가장자리 도구 모음 핸들을 열어 Full Screen 버튼으로 화면 맞춤 배율을 켜는 것이다. 다시 누르면 배율 적용을 해제한다. core/display.js 413-432행의 autoscale은 컨테이너 크기와 게스트 화면 비율을 유지하므로 여백이 일부 남을 수 있다. 이는 게스트 해상도나 설치 창 크기를 바꾸는 동작이 아니며 resizeSession을 켜거나 VM을 재시작할 필요가 없다. 고객 첨부에 도구 모음이 없으면 그 화면의 버튼 위치나 설치된 콘솔 버전까지 확인한 것으로 말하지 않는다. 버튼이 보이지 않거나 다른 콘솔 구현이면 콘솔 도구 모음이 포함된 화면 또는 설치 버전을 확인해 기술지원센터에 문의하도록 한다. 숨겨진 메뉴를 개발자 도구로 노출하거나 URL/게스트 그래픽 설정을 임의 변경하라고 하지 않는다."
+    },
+    {
       "entryId": "CCVM-REMOTE-DIRECTORY-STEP-001",
       "authority": "VERIFIED_PRODUCT_SOURCE",
       "reviewedBy": "codex-source-review",

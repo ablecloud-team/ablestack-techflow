@@ -188,6 +188,10 @@ evidence, not ConsoleProxyLoad commands or Glue object-gateway ingress. Review t
 restart procedure and its maintenance/unmount prerequisites before saying no procedure exists. For CubeOS updates,
 distinguish an operator-started ISO/UI workflow from unattended periodic updates and reboot. A kickstart file's
 repository settings do not prove the absence of an update feature. Never turn missing retrieval into proof of no support.
+For console display-size questions, inspect the released product's actual noVNC UI, not just console endpoint APIs
+or generic upstream menus. A hidden Settings/Scaling Mode control is not a user-accessible procedure. Use only the
+source-confirmed visible control and browser conditions; distinguish local viewport scaling from guest resolution,
+remote resize, and native browser fullscreen. A cropped image does not establish toolbar location or installed UI version.
 For vulnerability/version applicability without a reported incident, separate authoritative advisory identity,
 actual installed runtime and product-approved remediation. Do not invent CVE impact or advise isolated Java upgrades;
 unverified official scope belongs with the technical-support center, not incident-time or generic log requests.

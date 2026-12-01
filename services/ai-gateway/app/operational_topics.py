@@ -5,6 +5,9 @@ import re
 from .support_intent import latest_question
 
 ANCHORS = {
+    'CONSOLE_DISPLAY': ('systemvm/agent/noVNC/vnc.html', 'systemvm/agent/noVNC/app/ui.js',
+                        'noVNC_fullscreen_button', 'toggleFullscreen', 'scaleViewport',
+                        'noVNC_setting_resize', 'resizeSession'),
     'WEB_TRAFFIC': ('network&traffic-mngt-guide.md', 'windows-guide-web.md',
                     'CreateLoadBalancerRuleCmd', 'LoadBalancingRules', 'LoadBalancer',
                     'nginx', 'upstream', 'proxy_pass'),
@@ -34,6 +37,10 @@ def operation_topics(value: str) -> tuple[str, ...]:
         return ()
     text = current_operation_text(value)
     topics = []
+    if (re.search(r'콘솔|no\s*vnc|\bvnc\b', text, re.I)
+            and re.search(r'화면\s*크기|크게|키우|확대|축소|해상도|전체\s*화면|스케일|scal|resiz|full.?screen', text, re.I)
+            and not re.search(r'검은\s*화면|화면.{0,8}(?:안\s*나|보이지\s*않)|black\s*screen|blank\s*screen', text, re.I)):
+        topics.append('CONSOLE_DISPLAY')
     if _WEB.search(text) and _LB.search(text):
         topics.append('WEB_TRAFFIC')
     if re.search(r'cube|큐브|호스트.{0,8}(?:os|운영체제)', text, re.I) and re.search(r'업데이트|업그레이드|update|upgrade', text, re.I):
