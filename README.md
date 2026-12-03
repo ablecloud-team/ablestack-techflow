@@ -1,5 +1,7 @@
 # ABLESTACK TechFlow
 
+QCOW2 스냅샷 삭제 문의는 생성·동결·콘솔 문제와 구분해 삭제 구현을 검토합니다. 긴 로그의 명령·결과·작업 식별자를 보존하고, 실제 스냅샷 조회와 조건별 완전 삭제·메타데이터 복구·지원센터 이관을 구분합니다. 종료 코드나 빈 목록만으로 DB 잔존·손상을 확정하거나 설치 버전의 공식 정리 패치를 약속하지 않습니다. 로그 속 이모지도 일반 첨부 이미지와 분리해 본문 크기에 맞춥니다. [#215 재검토](docs/reports/community-215-snapshot-delete-review.md)를 참고하세요.
+
 ## Epic #4 사내 Assist 실증과 Epic #5 준비
 
 TechFlow AI Gateway 0.16.0은 Community 자동 답변과 사내 Chat 직접 기술지원을 해결 시점까지 연속 대화로 제공한다. Chat 질문은 즉시 접수 확인을 반환한 뒤 지속 Job에서 분석하고, 완료 답변은 Chatbot API로 질문자에게 보낸다. 두 채널은 DOC, ABLESTACK Diplo 현재 코드, 관련 제품 코드와 ABLESTACK Europa Preview를 종합한다. Community의 실패 Post는 Gateway가 해당 Post 처리를 확인할 때까지 완료하지 않고, 같은 Event의 중복 답변은 멱등 키로 막는다. 정상 주기 알림은 보내지 않으며 최초 장애와 실제 복구만 Chat으로 알린다.

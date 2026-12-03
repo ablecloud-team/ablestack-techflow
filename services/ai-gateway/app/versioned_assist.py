@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete
+from .snapshot_evidence import is_snapshot_delete_question as _is_snapshot_delete_question
 
 
 CURRENT_SOURCE_PROFILES: tuple[str, ...] = (
@@ -50,6 +51,14 @@ def evidence_priority(source_profile_id: str, source_kind: str = "SOURCE_CODE") 
     if source_kind in {"OFFICIAL_EXTERNAL_DOCUMENTATION", "OFFICIAL_LIVE_WEB_DOCUMENTATION"}:
         return 3, "OFFICIAL_PLATFORM_DOCUMENTATION"
     return 4, "APPROVED_EXTERNAL_REFERENCE"
+
+SNAPSHOT_DELETE_MARKERS: tuple[str, ...] = (
+    'KVMStorageProcessor', 'deleteSnapshot', 'deleteSnapshotFile', 'QemuImg',
+    'StorageVMSnapshotStrategy', 'deleteDiskSnapshot', 'DefaultVMSnapshotStrategy',
+    'LibvirtDeleteVMSnapshotCommandWrapper', 'VMSnapshotManagerImpl',
+    'Script.executePipedCommands', 'qemu_img_snapshot',
+    'qemu-img snapshot -d', 'qemu-img snapshot -l', 'QCOW2', 'SharedMountPoint',
+)
 
 CONSOLE_CONNECTION_MARKERS: tuple[str, ...] = (
     "console",
@@ -388,6 +397,8 @@ def _is_ccvm_preflight_question(question: str) -> bool:
 
 def feature_source_terms(question: str) -> tuple[str, ...]:
     """Map a user symptom to implementation terms before source retrieval."""
+    if _is_snapshot_delete_question(question):
+        return SNAPSHOT_DELETE_MARKERS
     anchors: list[str] = []
     if _is_ccvm_preflight_question(question):
         if _ccvm_failure_stage(question) == 'DIRECTORY':
@@ -478,6 +489,13 @@ def expand_retrieval_question(question: str, *, limit: int = 4000) -> str:
 def _relevance_score(question: str, item: dict[str, Any]) -> int:
     searchable = f"{item.get('symbol') or ''}\n{item.get('path') or ''}\n{item.get('content') or ''}".casefold()
     score = sum(1 for term in _query_terms(question) if term in searchable)
+    if _is_snapshot_delete_question(question):
+        path = str(item.get('path') or '').casefold()
+        if any(part in path for part in ('consoleproxy', 'consoleaccessmanager', 'novnc', 'qemu-ga')):
+            return 0
+        if 'guest-fsfreeze' in searchable and not any(term in searchable for term in ('deletesnapshot', 'deletesnapshotfile')):
+            return 0
+        return score + sum(16 for term in SNAPSHOT_DELETE_MARKERS if term.casefold() in searchable)
     if _is_ccvm_preflight_question(question):
         path = str(item.get('path') or '').casefold()
         directory = _ccvm_failure_stage(question) == 'DIRECTORY'

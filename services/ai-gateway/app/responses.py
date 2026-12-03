@@ -186,6 +186,27 @@ For VM snapshot capability, distinguish disk-only and disk-plus-memory, primary 
 attached volume, VM state, and selected strategy. Never generalize all KVM as lacking memory snapshots. Preserve
 the user's memory-state goal: disabling memory or stopping the VM is not an equivalent solution. Do not conflate
 kvm.snapshot.enabled with kvm.vmstoragesnapshot.enabled or infer a storage type from an unrelated screenshot.
+For QCOW2 snapshot deletion failures, use deletion/state-transition sources, not fsfreeze or console sources.
+Exit code 1 plus a reportedly empty snapshot list does not prove missing storage data, corruption, or stale DB records.
+Distinguish internal QCOW2 snapshots, external snapshot files, RBD, and the installed agent build. A missing-snapshot
+success branch in a different implementation is not an approved cleanup procedure for this incident. Acknowledge
+already supplied version/time/logs; do not invent DB edits, force cleanup, patch availability, or a release promise.
+If the supported recovery procedure is unverified, explain the verified failure boundary and the technical-support
+handoff with only the exact missing evidence, rather than manufacturing a runnable destructive command.
+Do not end a cleanup request with referral alone when reviewed evidence supports user checks or conditional recovery
+paths. Explain image-present versus image-absent cases. Distinguish the VM's own state from a snapshot's Error state,
+and supported expunge/API metadata cleanup from raw DB deletion. Give exact verified parameters, prerequisites,
+backup/rollback and stop conditions; never invent a force flag or turn snapshot-list failure into proof of absence.
+For raw DB recovery, establish installed schema, target IDs, related-volume/chain/parent/current/details/usage impact
+and concurrency control first. Keep that exceptional recovery separate from ordinary user actions, with technical
+support handoff when the user cannot verify or perform it; do not fabricate copy-ready destructive SQL.
+Correlate interleaved logs by job/log ID, snapshot name, command and target; an adjacent successful or started task
+with another ID/name does not explain a failed deletion. Preserve the supplied version, distinct names and file paths.
+When reviewed source checks pipeline stdout for null but the helper returns an empty string for no output, identify
+that as a source-level failure path, not proof that the customer's installed binary has the same defect. An empty
+listing is evidence of no listed internal snapshots only when the same image was successfully queried. If safe
+non-mutating checks are available, provide their exact location, access/privilege, commands and outcome criteria
+before a targeted support handoff. Never substitute force-lock bypass or a destructive delete/repair for diagnosis.
 For UI-field meaning, option behavior, and decision-criteria questions, explain each named field and how they interact.
 Do not require failure time or logs when no failure is reported. Explanatory progress can be new source-grounded
 information; it need not contain an operational command. Distinguish a computed requirement from a user's optional override.
