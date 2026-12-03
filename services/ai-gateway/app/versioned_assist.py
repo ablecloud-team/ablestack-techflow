@@ -684,6 +684,10 @@ def sanitize_public_text(value: object, citations: Iterable[dict[str, Any]] = ()
         return token
 
     text = re.sub(r'''/var/lib/containers/storage/overlay(?![\w.-])(?:/[^\s`"'(),]+)*''', protect_container_path, text)
+    # This exact installed executable is operational syntax, not a source path.
+    # Do not whitelist a directory, a suffix, or a repository path containing it.
+    qemu_executable = 'TECHFLOW_SAFE_QEMU_IMG_EXECUTABLE'
+    text = re.sub(r'(?<![\w./-])/usr/bin/qemu-img(?![\w./-])', qemu_executable, text)
     # This fixed product service name is needed for a copyable read-only check.
     # Keep all other internal URLs under the existing public projection policy.
     safe_operational_urls = {
@@ -738,6 +742,7 @@ def sanitize_public_text(value: object, citations: Iterable[dict[str, Any]] = ()
         text = text.replace(placeholder, url)
     for token, path in container_paths.items():
         text = text.replace(token, path)
+    text = text.replace(qemu_executable, '/usr/bin/qemu-img')
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
@@ -881,7 +886,11 @@ def _looks_like_cli(value: str) -> bool:
 
 def _format_copyable_cli(value: str) -> str:
     """Move inline shell commands below their explanation as copy-ready blocks."""
-    if "```" in value:
+    # Reuse the prohibition guard already proposed in PR #163, without bringing
+    # its unrelated operational-topic/retrieval changes into this repair.
+    if "```" in value or re.search(
+        r'실행하지|사용하지|반복하지|삭제하지|금지|권하지|실행.{0,8}마십시오|표준\s*오류|실패한|대신', value,
+    ):
         return value
     commands: list[str] = []
 
