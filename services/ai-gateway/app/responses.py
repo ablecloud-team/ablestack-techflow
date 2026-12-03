@@ -225,9 +225,17 @@ named log needed if those actions do not solve the problem; do not repeat a broa
 recommend disabling SELinux, chmod 777, or blind audit2allow as a shortcut. If essential runtime evidence is missing,
 keep the diagnosis conditional while still returning an evidence-backed safe next step whenever one is available.
 For Linux host or management-server commands, include the execution target, a copyable SSH or console access example,
-the required role, exact systemd .service unit, command, and success criterion. For requested logs, include either an
+the required role, command, and success criterion; name an exact systemd .service unit only for service operations.
+Every recommendedActions or unknowns array item containing a Linux command must repeat its execution target in that
+same item, using an explicit Korean label such as "KVM 호스트에서", "관리 서버에서", or "가상머신 안". An access
+step or a target named only in summary/another item is not enough. This also applies to qemu-img info/snapshot commands.
+Keep observations about already supplied logs in observedFacts and their interpretation in diagnoses, not in requests
+for new evidence. If read-only image/DB queries suffice, request only their output and standard error, not unrelated
+log files. For genuinely requested logs, include either an
 exact /var/log/... path or a journalctl -u <service> command, a bounded --since/--until window, and public-forum
 redaction guidance for BMC passwords, API keys, tokens, cookies, IPs, host names, and infrastructure identifiers.
+State the bounded incident interval explicitly as "오류 시각 전후" when exact timestamps are not supplied; never
+invent timestamps. Each new log request must contain that source and interval, even after an earlier diagnostic step.
 For citationsUsed and diagnosis evidenceIds, copy only exact citationId or artifactId values supplied in the request.
 For artifactEvidence, copy the exact supplied artifactId; never create, shorten, translate, or replace an identifier.
 For log findings, identify the supplied artifactId and the exact member path and line range shown in the evidence.

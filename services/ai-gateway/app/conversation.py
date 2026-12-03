@@ -1440,6 +1440,53 @@ def _has_relative_journal_window(rows: Iterable[str]) -> bool:
     return False
 
 
+def _has_executable_linux_step(row: str) -> bool:
+    """Distinguish instructions from cited failures, cautions and requested stderr."""
+    for block in re.findall(r'```(?:bash|sh|shell)?\s*\n(.*?)```', row, re.DOTALL | re.IGNORECASE):
+        if _LINUX_OPERATION.search(block):
+            return True
+    # A request for the stdout/stderr of commands already run is evidence,
+    # including rows citing several commands, not a new execution instruction.
+    execution_verb = r'(?:실행|조회|확인|사용|삭제|변경|수정|재시작|설정|입력|수행|점검)\s*(?:하|해|합|할)'
+    if re.search(r'표준\s*(?:출력|오류)|실행한|조회한', row) and not re.search(execution_verb, row):
+        return False
+    matches = list(_LINUX_OPERATION.finditer(row))
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
+        clause = row[match.start():end]
+        opening = row.rfind('`', 0, match.start())
+        closing = row.find('`', match.end(), end)
+        if opening >= 0 and closing >= 0:
+            tail = row[closing + 1:end].lstrip()
+            if re.match(r'대신|의\s*(?:표준|출력|종료|실패)|(?:를|을|는)?\s*(?:다시\s*)?'
+                        r'(?:실행|반복|사용|삭제)하지\s*(?:마|말)', tail):
+                continue
+        prohibition = r'(?:실행|조회|확인|수행|점검|사용|삭제|반복)하지\s*(?:마|말)\S*|' \
+                      r'(?:실행|조회|확인|수행|점검|사용|삭제|반복)할\s*필요(?:가)?\s*없\S*'
+        remainder = re.sub(prohibition, '', clause)
+        if re.search(r'(?:실행|조회|확인|사용|삭제|변경|수정|재시작|설정|입력|수행|점검)\s*'
+                     r'(?:하|해|합|할)|보내|수집(?:하|해)|추출(?:하|해)|\b(?:run|execute)\b',
+                     remainder, re.IGNORECASE):
+            return True
+        if re.search(prohibition, clause) or re.search(r'표준\s*오류|실패(?:하면|한|했|하였|한다면)', clause):
+            continue
+        # Unclassified mentions and bare commands remain conservative: only an
+        # explicit reference/prohibition is exempt, not a new command spelling.
+        return True
+    return False
+
+
+def _requests_log_collection(row: str) -> bool:
+    if '/var/log/' in row or re.search(r'\bjournalctl\b', row, re.IGNORECASE):
+        return True
+    # Mentioning the source of existing evidence ("로그와 볼륨 정보로 확인한")
+    # is not a request to collect a new file with a new time window.
+    return bool(re.search(
+        r'로그(?:를|을|가|이|는|은|도|\s+)?\s*(?:확인|수집|조회|추출|보내|제공|전달|첨부|제출|확보|필요|부탁|요청|가져)|'
+        r'로그.{0,12}(?:보내\s*주|제공해|첨부해|제출해|수집해)', row,
+    ))
+
+
 def community_actionability_issues(result: dict[str, Any]) -> tuple[str, ...]:
     """Return missing operational context for Linux commands and log collection requests."""
     if capability_result_complete(result):
@@ -1452,9 +1499,9 @@ def community_actionability_issues(result: dict[str, Any]) -> tuple[str, ...]:
         for item in (*list(report.get("recommendedActions") or []), *list(report.get("unknowns") or []))
     ]
     text = "\n".join(item for item in rows if item)
-    operation_rows = [item for item in rows if _LINUX_OPERATION.search(item)]
+    operation_rows = [item for item in rows if _has_executable_linux_step(item)]
     has_linux_operation = bool(operation_rows)
-    has_log_request = bool(re.search(r'(?<![가-힣a-z])로그(?!아웃|인)|/var/log/|journalctl', text, re.IGNORECASE))
+    has_log_request = any(_requests_log_collection(item) for item in rows)
     # A Windows Event Viewer request is not a Linux host operation.
     if not has_linux_operation and "/var/log/" not in text:
         return ()
@@ -1487,7 +1534,10 @@ def community_actionability_issues(result: dict[str, Any]) -> tuple[str, ...]:
     needs_service = "systemctl" in lowered or bool(re.search(r"journalctl\s+.*?(?:-u\s|--unit[= ])", lowered))
     if needs_service and not _SERVICE_UNIT.search(text):
         issues.append("missing-service-unit")
-    if not any(marker in text for marker in ("정상 기준", "성공 기준", "이면 정상", "오류 없이", "Active: active")):
+    exit_zero_criterion = re.search(
+        r'종료\s*코드(?:가|는)?\s*(?:모두\s*)?0\s*(?:이어야|이면|인\s*경우|이고(?!도)|이며(?!도))', text.replace('`', ''),
+    )
+    if not exit_zero_criterion and not any(marker in text for marker in ("정상 기준", "성공 기준", "이면 정상", "오류 없이", "Active: active")):
         issues.append("missing-success-criteria")
     if has_log_request and "/var/log/" not in text and not re.search(
         r"journalctl\s+(?:-u\s+\S+|-k\b|--dmesg\b)", text, re.IGNORECASE,
