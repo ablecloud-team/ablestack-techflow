@@ -12,6 +12,17 @@
   },
   "entries": [
     {
+      "entryId": "QCOW2-SNAPSHOT-DELETE-FAILURE-001",
+      "authority": "VERIFIED_PRODUCT_SOURCE",
+      "reviewedBy": "codex-source-review",
+      "reviewedAt": "2026-12-03",
+      "title": "QCOW2 스냅샷 삭제 실패와 공식 정리 절차의 확인 경계",
+      "sourceLocator": "https://github.com/ablecloud-team/ablestack-cloud/blob/2a0564fa00987a1127874b954fa85c1cb9832365/plugins/hypervisors/kvm/src/main/java/com/cloud/hypervisor/kvm/storage/KVMStorageProcessor.java#L2960-L3027",
+      "matchTerms": ["스냅샷", "snapshot"],
+      "requiredTermGroups": [["qemu", "qcow2", "kvm", "sharedmountpoint"], ["삭제", "파기", "delete", "snapshot -d"], ["오류", "실패", "error", "failed", "비어", "empty"]],
+      "content": "QCOW2 스냅샷 삭제에서 qemu-img snapshot -d가 종료 코드1로 실패하고 qemu-img snapshot -l 목록이 비었다는 문의는 파일시스템 동결/fsfreeze나 콘솔 문제가 아니라 삭제 경로의 진단이다. 코드1만으로 스냅샷 미존재·이미지 손상·DB 잔존을 확정할 수 없으며 목록 조회의 실제 대상 파일과 성공 여부, 삭제 표준 오류, VM/볼륨/스냅샷 관계를 대조해야 한다. 검토한 Diplo 소스2a0564fa00987a1127874b954fa85c1cb9832365의 KVMStorageProcessor.deleteSnapshot은 RBD와 파일 스냅샷 삭제를 구분하며 파일 분기는 deleteSnapshotFile을 호출한다. 이 커밋의 파일 분기는 외부 스냅샷 파일 삭제 구현이므로 설치된 이전 에이전트가 내부 QCOW2 삭제를 실행하는 로그에 동일한 정리 방법으로 적용하면 안 된다. StorageVMSnapshotStrategy.deleteDiskSnapshot은 VM 스냅샷과 볼륨 스냅샷의 연결을 순회하고, VMSnapshotManagerImpl.deleteVMSnapshot은 Error 상태도 허용하되 진행 중 작업과 전략별 삭제 결과를 확인한다. 다른 LibvirtDeleteVMSnapshotCommandWrapper의 미존재 성공 처리나 QemuImg.deleteSnapshot의 문구별 미존재 처리가 모든 스토리지/설치 빌드에 적용된다고 일반화하지 않는다. QEMU 공식 qemu-img 문서는 snapshot -l 목록과 -d 삭제를 구분하고 사용 중인 이미지를 수정하면 손상 위험이 있다고 경고한다(https://www.qemu.org/docs/master/tools/qemu-img.html). 이미 제공된 버전·실패 시각·로그는 다시 요구하지 않는다. 공식 정리 절차나 패치를 확인하지 못하면 그 한계를 명시하고 ABLECLOUD 기술지원센터가 설치 패키지와 실행 경로, 전체 볼륨·이미지 체인·작업 잠금·메타데이터를 대조해 승인된 복구 절차와 지원 패치를 확인하도록 안내한다. 고객에게 수동 DB DELETE/UPDATE, 메타데이터만 삭제, QCOW2 파일 삭제, 잠금 우회, 강제 이미지 수리·변환을 지시하지 않는다. 새 CLI를 만들어야만 답변이 되는 것은 아니며, 제공된 사실과 불확실성·승인된 이관 다음 단계를 구분한다. 해결 증거나 실제 승인된 해결 선택 없이 해결/KB 처리하지 않는다."
+    },
+    {
       "entryId": "CCVM-REMOTE-DIRECTORY-STEP-001",
       "authority": "VERIFIED_PRODUCT_SOURCE",
       "reviewedBy": "codex-source-review",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Iterable
-from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete
+from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete, latest_question
 
 
 CURRENT_SOURCE_PROFILES: tuple[str, ...] = (
@@ -50,6 +50,13 @@ def evidence_priority(source_profile_id: str, source_kind: str = "SOURCE_CODE") 
     if source_kind in {"OFFICIAL_EXTERNAL_DOCUMENTATION", "OFFICIAL_LIVE_WEB_DOCUMENTATION"}:
         return 3, "OFFICIAL_PLATFORM_DOCUMENTATION"
     return 4, "APPROVED_EXTERNAL_REFERENCE"
+
+SNAPSHOT_DELETE_MARKERS: tuple[str, ...] = (
+    'KVMStorageProcessor', 'deleteSnapshot', 'deleteSnapshotFile', 'QemuImg',
+    'StorageVMSnapshotStrategy', 'deleteDiskSnapshot', 'DefaultVMSnapshotStrategy',
+    'LibvirtDeleteVMSnapshotCommandWrapper', 'VMSnapshotManagerImpl',
+    'qemu-img snapshot -d', 'qemu-img snapshot -l', 'QCOW2', 'SharedMountPoint',
+)
 
 CONSOLE_CONNECTION_MARKERS: tuple[str, ...] = (
     "console",
@@ -243,6 +250,22 @@ def _query_terms(question: str) -> set[str]:
     return {item for item in terms if item not in STOP_WORDS and item not in envelope_words}
 
 
+def _is_snapshot_delete_question(question: str) -> bool:
+    def matches(text: str) -> bool:
+        return (bool(re.search(r'스냅샷|snapshot', text, re.I))
+                and bool(re.search(r'삭제|파기|delet|snapshot\s+-d\b', text, re.I))
+                and bool(re.search(r'qemu|qcow2|\bkvm\b|SharedMountPoint', text, re.I)))
+    current = latest_question(question)
+    if matches(current):
+        return True
+    # A requested package/version is evidence for the existing incident, not a new
+    # unrelated topic. Do not let old snapshot history override a substantive turn.
+    version_reply = re.sub(r'^\s*TechFlow-Assistant\s*', '', current, flags=re.I)
+    return (current != question.strip() and len(version_reply) < 300
+            and bool(re.fullmatch(r'(?:diplo\s*)?(?:버전|version)\s*[:=]\s*\S+', version_reply, re.I))
+            and matches(question.split(current, 1)[0]))
+
+
 def _is_console_connection_question(question: str) -> bool:
     normalized = question.casefold()
     return "콘솔" in normalized and any(marker in normalized for marker in ("연결", "화면", "보이지", "표시"))
@@ -388,6 +411,8 @@ def _is_ccvm_preflight_question(question: str) -> bool:
 
 def feature_source_terms(question: str) -> tuple[str, ...]:
     """Map a user symptom to implementation terms before source retrieval."""
+    if _is_snapshot_delete_question(question):
+        return SNAPSHOT_DELETE_MARKERS
     anchors: list[str] = []
     if _is_ccvm_preflight_question(question):
         if _ccvm_failure_stage(question) == 'DIRECTORY':
@@ -478,6 +503,13 @@ def expand_retrieval_question(question: str, *, limit: int = 4000) -> str:
 def _relevance_score(question: str, item: dict[str, Any]) -> int:
     searchable = f"{item.get('symbol') or ''}\n{item.get('path') or ''}\n{item.get('content') or ''}".casefold()
     score = sum(1 for term in _query_terms(question) if term in searchable)
+    if _is_snapshot_delete_question(question):
+        path = str(item.get('path') or '').casefold()
+        if any(part in path for part in ('consoleproxy', 'consoleaccessmanager', 'novnc', 'qemu-ga')):
+            return 0
+        if 'guest-fsfreeze' in searchable and not any(term in searchable for term in ('deletesnapshot', 'deletesnapshotfile')):
+            return 0
+        return score + sum(16 for term in SNAPSHOT_DELETE_MARKERS if term.casefold() in searchable)
     if _is_ccvm_preflight_question(question):
         path = str(item.get('path') or '').casefold()
         directory = _ccvm_failure_stage(question) == 'DIRECTORY'

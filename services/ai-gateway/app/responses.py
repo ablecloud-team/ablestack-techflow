@@ -186,6 +186,13 @@ For VM snapshot capability, distinguish disk-only and disk-plus-memory, primary 
 attached volume, VM state, and selected strategy. Never generalize all KVM as lacking memory snapshots. Preserve
 the user's memory-state goal: disabling memory or stopping the VM is not an equivalent solution. Do not conflate
 kvm.snapshot.enabled with kvm.vmstoragesnapshot.enabled or infer a storage type from an unrelated screenshot.
+For QCOW2 snapshot deletion failures, use deletion/state-transition sources, not fsfreeze or console sources.
+Exit code 1 plus a reportedly empty snapshot list does not prove missing storage data, corruption, or stale DB records.
+Distinguish internal QCOW2 snapshots, external snapshot files, RBD, and the installed agent build. A missing-snapshot
+success branch in a different implementation is not an approved cleanup procedure for this incident. Acknowledge
+already supplied version/time/logs; do not invent DB edits, force cleanup, patch availability, or a release promise.
+If the supported recovery procedure is unverified, explain the verified failure boundary and the technical-support
+handoff with only the exact missing evidence, rather than manufacturing a runnable destructive command.
 For UI-field meaning, option behavior, and decision-criteria questions, explain each named field and how they interact.
 Do not require failure time or logs when no failure is reported. Explanatory progress can be new source-grounded
 information; it need not contain an operational command. Distinguish a computed requirement from a user's optional override.
