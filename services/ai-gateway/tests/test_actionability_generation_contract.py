@@ -87,3 +87,13 @@ class ActionabilityGenerationContractTests(unittest.TestCase):
             report['report']['unknowns'][-1] = request+' 토큰은 마스킹합니다.'
             self.assertIn('missing-log-source', community_actionability_issues(report))
             self.assertIn('missing-time-window', community_actionability_issues(report))
+
+    def test_instead_of_a_cited_delete_is_not_a_request_to_execute_it(self):
+        report = {'state': 'ANSWERED', 'report': {'recommendedActions': [
+            'KVM 호스트에서 관리자 권한으로 확인합니다. 정상 기준은 종료 코드 0입니다.\n'
+            '```bash\nssh admin@<HOST>\nqemu-img snapshot -l <IMAGE>\n```',
+            '표준 삭제가 실패하면 수동 `qemu-img -d` 대신 삭제 응답의 표준 오류를 기술지원센터에 전달해 승인된 절차를 확인하십시오.',
+        ]}}
+        self.assertEqual((), community_actionability_issues(report))
+        report['report']['recommendedActions'][1] = '`qemu-img snapshot -d <NAME> <IMAGE>`를 실행하세요.'
+        self.assertIn('missing-execution-target', community_actionability_issues(report))

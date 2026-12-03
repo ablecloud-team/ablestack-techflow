@@ -1454,8 +1454,15 @@ def _has_executable_linux_step(row: str) -> bool:
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
         clause = row[match.start():end]
-        prohibition = r'(?:실행|조회|확인|수행|점검|사용|삭제)하지\s*(?:마|말)\S*|' \
-                      r'(?:실행|조회|확인|수행|점검|사용|삭제)할\s*필요(?:가)?\s*없\S*'
+        opening = row.rfind('`', 0, match.start())
+        closing = row.find('`', match.end(), end)
+        if opening >= 0 and closing >= 0:
+            tail = row[closing + 1:end].lstrip()
+            if re.match(r'대신|의\s*(?:표준|출력|종료|실패)|(?:를|을|는)?\s*(?:다시\s*)?'
+                        r'(?:실행|반복|사용|삭제)하지\s*(?:마|말)', tail):
+                continue
+        prohibition = r'(?:실행|조회|확인|수행|점검|사용|삭제|반복)하지\s*(?:마|말)\S*|' \
+                      r'(?:실행|조회|확인|수행|점검|사용|삭제|반복)할\s*필요(?:가)?\s*없\S*'
         remainder = re.sub(prohibition, '', clause)
         if re.search(r'(?:실행|조회|확인|사용|삭제|변경|수정|재시작|설정|입력|수행|점검)\s*'
                      r'(?:하|해|합|할)|보내|수집(?:하|해)|추출(?:하|해)|\b(?:run|execute)\b',
