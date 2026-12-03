@@ -75,3 +75,15 @@ class ActionabilityGenerationContractTests(unittest.TestCase):
                 'KVM 호스트에서 ssh admin@<HOST>로 접속해 sudo qemu-img info <IMAGE>를 조회합니다. '+outcome
             ]}}
             self.assertIn('missing-success-criteria', community_actionability_issues(report))
+
+    def test_existing_log_reference_and_multiple_stderr_citations_do_not_request_new_logs(self):
+        report = {'state': 'ANSWERED', 'report': {'recommendedActions': [
+            'CubeOS의 해당 KVM 호스트에서 root 권한으로 접속합니다. 로그와 Mold 볼륨 정보로 확인한 동일 경로를 사용합니다. '
+            '두 종료 코드가 모두 0이고 형식이 qcow2이며 목록에 이름이 없어야 미존재로 판정합니다.\n'
+            '```bash\nssh admin@<HOST>\nsudo qemu-img info <IMAGE>\nsudo qemu-img snapshot -l <IMAGE>\n```',
+        ], 'unknowns': ['동일 이미지에서 실행한 `qemu-img info` 및 `qemu-img snapshot -l`의 표준 출력·표준 오류와 종료 코드가 필요합니다.']}}
+        self.assertEqual((), community_actionability_issues(report))
+        for request in ('실패 로그를 수집해 제공해 주세요.', '실패 로그가 필요합니다.', '실패 로그도 보내 주세요.'):
+            report['report']['unknowns'][-1] = request+' 토큰은 마스킹합니다.'
+            self.assertIn('missing-log-source', community_actionability_issues(report))
+            self.assertIn('missing-time-window', community_actionability_issues(report))
