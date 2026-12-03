@@ -9,6 +9,7 @@ from typing import Any, Iterable
 from .embedding import MAX_INPUT_BYTES
 from .support_intent import capability_review_spec, capability_question, capability_result_complete
 from .official_web import guest_os_context_label, guest_os_family, support_topic
+from .snapshot_evidence import snapshot_followup_digest
 
 
 ROLE_LABELS = {
@@ -1279,12 +1280,20 @@ def build_conversation_question(
         1200,
     )
     previous_assistant = _excerpt((assistant_turns[-1] if assistant_turns else {}).get("content"), 1200)
+    diagnostic_section = snapshot_followup_digest(rows, limit=min(1000, max(300, limit // 3)))
+    if diagnostic_section:
+        # Keep human command/results ahead of verbose previous AI text, including
+        # the later 4000-byte retrieval boundary, not only this character boundary.
+        original_text = _support_excerpt(original_text, 350)
+        latest_human = _support_excerpt(latest_human, 180)
+        previous_assistant = _excerpt(previous_assistant, 400)
     typo_guidance = _typo_guidance(probable_identifier_typos(rows, latest_human))
     typo_section = f"[오타 처리 안내]\n{typo_guidance}\n\n" if typo_guidance else ""
     prompt = (
         f"[Community 기술지원 제목]\n{title}\n\n"
         f"[최초 질문]\n{original_text}\n\n"
         f"[참여자의 최신 추가 정보 또는 질문]\n{latest_human}\n\n"
+        f"{diagnostic_section}"
         f"{typo_section}"
         f"[직전 TechFlow 답변]\n{previous_assistant or '없음'}\n\n"
         "[지금까지의 대화]\n"
@@ -1327,6 +1336,7 @@ def build_conversation_question(
         f"[Community 기술지원 제목]\n{title[:200]}\n\n"
         f"[최초 질문]\n{_support_excerpt(original_text, 650)}\n\n"
         f"[참여자의 최신 추가 정보 또는 질문]\n{_support_excerpt(latest_human, 900)}\n\n"
+        f"{diagnostic_section}"
         f"{_excerpt(typo_section, 500)}"
         f"[직전 TechFlow 답변]\n{_excerpt(previous_assistant, 650) or '없음'}\n\n"
         "[최근 대화]\n"

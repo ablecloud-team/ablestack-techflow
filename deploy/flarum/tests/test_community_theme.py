@@ -58,6 +58,17 @@ class CommunityThemeContractTests(unittest.TestCase):
             with self.subTest(selector=selector):
                 self.assertIn(selector, self.less)
 
+    def test_inline_emoji_is_not_sized_like_a_post_attachment(self) -> None:
+        attachment=re.search(r'\.Post-body img:not\(\.emoji\)\s*\{([^}]+)\}',self.less).group(1)
+        emoji=re.search(r'\.Post-body img\.emoji\s*\{([^}]+)\}',self.less).group(1)
+        self.assertNotRegex(self.less,r'\.Post-body img\s*\{')
+        for rule in ('max-width: 100%','height: auto','border: 1px solid','border-radius: 12px'):
+            self.assertIn(rule,attachment)
+        for rule in ('display: inline','width: 1.5em','height: 1.5em','border: 0',
+                     'border-radius: 0','vertical-align: -0.3em'):
+            self.assertIn(rule,emoji)
+        self.assertNotIn('height: auto',emoji)
+
     def test_ai_states_are_distinct(self) -> None:
         for state in ("assistant", "knowledge-base", "needs-information"):
             self.assertIn(f"TechFlowPost--{state}", self.less)

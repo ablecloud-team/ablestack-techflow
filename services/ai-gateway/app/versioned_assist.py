@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from typing import Any, Iterable
-from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete, latest_question
+from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete
+from .snapshot_evidence import is_snapshot_delete_question as _is_snapshot_delete_question
 
 
 CURRENT_SOURCE_PROFILES: tuple[str, ...] = (
@@ -55,6 +56,7 @@ SNAPSHOT_DELETE_MARKERS: tuple[str, ...] = (
     'KVMStorageProcessor', 'deleteSnapshot', 'deleteSnapshotFile', 'QemuImg',
     'StorageVMSnapshotStrategy', 'deleteDiskSnapshot', 'DefaultVMSnapshotStrategy',
     'LibvirtDeleteVMSnapshotCommandWrapper', 'VMSnapshotManagerImpl',
+    'Script.executePipedCommands', 'qemu_img_snapshot',
     'qemu-img snapshot -d', 'qemu-img snapshot -l', 'QCOW2', 'SharedMountPoint',
 )
 
@@ -248,22 +250,6 @@ def _query_terms(question: str) -> set[str]:
         return identifiers
     terms = set(re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}|[가-힣]{2,}", question.casefold()))
     return {item for item in terms if item not in STOP_WORDS and item not in envelope_words}
-
-
-def _is_snapshot_delete_question(question: str) -> bool:
-    def matches(text: str) -> bool:
-        return (bool(re.search(r'스냅샷|snapshot', text, re.I))
-                and bool(re.search(r'삭제|파기|delet|snapshot\s+-d\b', text, re.I))
-                and bool(re.search(r'qemu|qcow2|\bkvm\b|SharedMountPoint', text, re.I)))
-    current = latest_question(question)
-    if matches(current):
-        return True
-    # A requested package/version is evidence for the existing incident, not a new
-    # unrelated topic. Do not let old snapshot history override a substantive turn.
-    version_reply = re.sub(r'^\s*TechFlow-Assistant\s*', '', current, flags=re.I)
-    return (current != question.strip() and len(version_reply) < 300
-            and bool(re.fullmatch(r'(?:diplo\s*)?(?:버전|version)\s*[:=]\s*\S+', version_reply, re.I))
-            and matches(question.split(current, 1)[0]))
 
 
 def _is_console_connection_question(question: str) -> bool:

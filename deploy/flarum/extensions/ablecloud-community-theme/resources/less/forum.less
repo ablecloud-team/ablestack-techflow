@@ -1575,11 +1575,24 @@ body {
     font-size: 0.91em;
   }
 
-  .Post-body img {
+  .Post-body img:not(.emoji) {
     max-width: 100%;
     height: auto;
     border: 1px solid var(--ablecloud-brand-border);
     border-radius: 12px;
+  }
+
+  // Inline emoticons are text, not attachment thumbnails. A broad height:auto
+  // rule otherwise restores Twemoji's intrinsic 72px size inside pasted logs.
+  .Post-body img.emoji {
+    display: inline;
+    width: 1.5em;
+    height: 1.5em;
+    margin: 0 0.1em;
+    border: 0;
+    border-radius: 0;
+    vertical-align: -0.3em;
+    object-fit: contain;
   }
 
   .Post-actions {

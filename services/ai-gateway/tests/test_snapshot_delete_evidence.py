@@ -1,11 +1,70 @@
 import unittest
 from app.platform_references import curated_platform_results
 from app.versioned_assist import feature_source_terms, relevant_results, select_context_results, expand_retrieval_question
+from app.conversation import build_conversation_question, build_progression_retry_question
+from app.snapshot_evidence import snapshot_diagnostic_lines, snapshot_followup_digest
 
 QUESTION='VM QCOW2 스냅샷 삭제 오류입니다. qemu-img snapshot -d가 실패하고 snapshot -l 출력은 비어 있습니다. 공식 정리 절차나 패치를 요청합니다.'
 
 
 class SnapshotDeleteEvidenceTests(unittest.TestCase):
+    def test_force_metadata_followup_preserves_same_incident_not_another_hypervisor(self):
+        for current in ('스냅샷이 없으면 DB에서 삭제해도 되나요?', '스냅샷 강제 정리 방법을 알려주세요.'):
+            wrapped='[최초 질문]\n'+QUESTION+'\n\n[참여자의 최신 추가 정보 또는 질문]\n'+current
+            self.assertIn('LibvirtDeleteVMSnapshotCommandWrapper',feature_source_terms(wrapped))
+            self.assertNotIn('deleteSnapshotFile',feature_source_terms(current))
+        wrapped='[최초 질문]\n'+QUESTION+'\n\n[참여자의 최신 추가 정보 또는 질문]\nXenServer 스냅샷 강제 삭제 방법은?'
+        self.assertNotIn('deleteSnapshotFile',feature_source_terms(wrapped))
+
+    def test_middle_commands_and_distinct_jobs_survive_version_followup_and_byte_limit(self):
+        started='INFO (logid:job-new) Deleting snapshot (name=snap-new, path=/test/image@snap-new, storage type=SharedMountPoint)'
+        failed_a='WARN (logid:job-a) Process for command [/usr/bin/qemu-img snapshot -d snap-a /test/image] encountered the error: [1].'
+        failed_b='WARN (logid:job-b) Process for command [/usr/bin/qemu-img snapshot -d snap-b /test/image] encountered the error: [1].'
+        raw=('HEALTH_OK\n'*200)+started+'\n'+failed_a+'\n'+failed_b+'\n'+failed_a+'\n'+('HEALTH_OK\n'*200)
+        turns=[{'postNumber':1,'sourcePostId':'1','role':'REQUESTER','content':QUESTION+' 설명'*600},
+               {'postNumber':2,'sourcePostId':'2','role':'ASSISTANT','content':'이전 안내 '*1000},
+               {'postNumber':3,'sourcePostId':'3','role':'REQUESTER','content':raw}]
+        incoming={'postId':'4','postNumber':4,'turnRole':'REQUESTER','question':'diplo 버전 = agent-4.21.0.0-example'}
+        for build in (build_conversation_question,build_progression_retry_question):
+            prompt=build('VM 스냅샷 삭제 오류',turns,incoming)
+            final=expand_retrieval_question(prompt)
+            self.assertLessEqual(len(prompt),4000)
+            self.assertLessEqual(len(final.encode()),4000)
+            for line in (started,failed_a,failed_b):
+                self.assertIn(line,final)
+            self.assertIn(incoming['question'],final)
+            self.assertIn('원문 발췌',final)
+            self.assertLess(final.index(failed_a),final.index('[직전 TechFlow 답변]'))
+
+    def test_diagnostic_excerpt_keeps_complete_identifiers_and_deduplicates_retries(self):
+        lines=['WARN (logid:a) command [/usr/bin/qemu-img snapshot -d a /test/A] encountered the error: [1].',
+               'WARN (logid:b) command [/usr/bin/qemu-img snapshot -d b /test/B] encountered the error: [1].']
+        result=snapshot_diagnostic_lines('\n'.join(lines+lines),1000)
+        self.assertEqual('\n'.join(lines),result)
+        other_outcome=lines[0].replace('(logid:a)', '(logid:c)').replace('[1].', '[2].')
+        self.assertEqual('\n'.join(lines+[other_outcome]),snapshot_diagnostic_lines('\n'.join(lines+[other_outcome]),1000))
+        small=snapshot_diagnostic_lines('\n'.join(lines),len(lines[0]))
+        self.assertEqual(lines[0],small)  # Never crop a target/name/ID to fit.
+        self.assertEqual('',snapshot_diagnostic_lines('x'*2000,1000))
+
+    def test_new_topic_and_ai_only_commands_do_not_inject_old_diagnostic_digest(self):
+        log='WARN (logid:a) command [/usr/bin/qemu-img snapshot -d a /test/A] encountered the error: [1].'
+        rows=[{'role':'REQUESTER','content':QUESTION},
+              {'role':'ASSISTANT','content':log},
+              {'role':'REQUESTER','content':'diplo 버전 = agent-4.21.0.0-example'}]
+        self.assertEqual('',snapshot_followup_digest(rows))
+        rows[1]['role']='REQUESTER'
+        rows[-1]['content']='Ubuntu에 qemu-guest-agent를 설치하는 방법은?'
+        self.assertEqual('',snapshot_followup_digest(rows))
+
+    def test_recovery_reference_distinguishes_vm_state_force_api_and_database_dependencies(self):
+        refs=curated_platform_results(QUESTION)
+        content='\n'.join(row['content'] for row in refs)
+        for term in ('빈 문자열','null','마지막 grep','조회 자체의 성공','vmsnapshotid',
+                     'force 옵션이 없다','VM 자체','Stopped/Running','expungeVirtualMachine',
+                     'vm_snapshots','vm_snapshot_details','parent/current','사용량 이벤트','기술지원센터'):
+            self.assertIn(term,content)
+
     def test_delete_route_does_not_expand_to_fsfreeze_or_console(self):
         terms=feature_source_terms(QUESTION)
         self.assertIn('KVMStorageProcessor',terms)
