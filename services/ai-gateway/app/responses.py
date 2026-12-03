@@ -372,6 +372,14 @@ class ResponsesProviderError(RuntimeError):
         self.request_id = request_id
 
 
+class _OutputTokenLimitError(ValueError):
+    """A bounded structured-output retry ran out of output space, not invalid JSON."""
+
+    def __init__(self, request_id: str | None = None) -> None:
+        super().__init__('structured response exceeded its bounded output budget')
+        self.request_id = request_id
+
+
 class CircuitBreaker:
     """Small process-local breaker for Responses calls."""
 
@@ -549,6 +557,8 @@ def _provider_error(exc: Exception, profile_id: str, model: str, latency_ms: int
         code, failure_class = "PROVIDER_UNAVAILABLE", "RETRYABLE"
     elif "timeout" in name or "connection" in name:
         code, failure_class = "PROVIDER_TIMEOUT", "RETRYABLE"
+    elif isinstance(exc, _OutputTokenLimitError):
+        code, failure_class = "PROVIDER_OUTPUT_LIMIT", "MANUAL_REVIEW"
     elif isinstance(exc, (ValueError, TypeError, json.JSONDecodeError)):
         code, failure_class = "PROVIDER_INVALID_RESPONSE", "TERMINAL"
     elif status in {400, 401, 403, 404}:
@@ -828,6 +838,7 @@ class OpenAIResponsesAdapter:
             response = None
             parsed: dict[str, Any] = {}
             citations: tuple[str, ...] = ()
+            output_budget = 8000 if len(request.artifacts) > 5 else 5000
             for attempt in range(2):
                 retry_policy = "" if attempt == 0 else (
                     "\nCONTRACT RETRY: Copy identifiers only from allowedEvidenceIds. Every CURRENT Artifact must "
@@ -841,9 +852,22 @@ class OpenAIResponsesAdapter:
                     reasoning={"effort": profile.reasoning_effort},
                     text={"format": {"type": "json_schema", "name": "techflow_comprehensive_report", "strict": True, "schema": COMPREHENSIVE_SCHEMA}},
                     tools=[], store=False, background=False, stream=False,
-                    max_output_tokens=8000 if len(request.artifacts) > 5 else 5000,
+                    max_output_tokens=output_budget,
                     safety_identifier=request.safety_identifier,
                 )
+                response_status = getattr(response, 'status', 'completed')
+                if response_status == 'incomplete':
+                    reason = getattr(getattr(response, 'incomplete_details', None), 'reason', None)
+                    if reason == 'max_output_tokens':
+                        if attempt == 0:
+                            # Reasoning tokens share this budget with JSON output.
+                            # Regenerate once; never concatenate or publish a fragment.
+                            output_budget = min(output_budget * 2, 16000)
+                            continue
+                        raise _OutputTokenLimitError(getattr(response, '_request_id', None))
+                    raise ValueError('provider returned an incomplete structured response')
+                if response_status != 'completed':
+                    raise ValueError('provider returned an unfinished structured response')
                 try:
                     parsed = json.loads(str(getattr(response, "output_text", "") or ""))
                     if parsed.get("state") not in {"ANSWERED", "ABSTAINED"}:
