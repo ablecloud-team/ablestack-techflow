@@ -61,6 +61,14 @@ class ActionabilityGenerationContractTests(unittest.TestCase):
         report = {'state': 'ANSWERED', 'report': {'recommendedActions': ['sudo qemu-img info <IMAGE>']}}
         self.assertIn('missing-execution-target', community_actionability_issues(report))
 
+    def test_unclassified_and_destructive_instructions_are_not_an_escape(self):
+        for command in ('sudo qemu-img snapshot -d <SNAPSHOT> <IMAGE>로 삭제하십시오.',
+                        'sudo qemu-img info <IMAGE> 명령을 사용하세요.',
+                        'sudo qemu-img info <IMAGE> 입력.',
+                        '`qemu-img info <IMAGE>`를 조회 해주세요.'):
+            report = {'state': 'ANSWERED', 'report': {'recommendedActions': [command]}}
+            self.assertIn('missing-execution-target', community_actionability_issues(report))
+
     def test_error_exit_or_negated_zero_is_not_a_success_criterion(self):
         for outcome in ('종료 코드 1이면 실패합니다.', '종료 코드 0이어도 실패할 수 있습니다.'):
             report = {'state': 'ANSWERED', 'report': {'recommendedActions': [

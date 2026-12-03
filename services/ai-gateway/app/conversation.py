@@ -1449,17 +1449,18 @@ def _has_executable_linux_step(row: str) -> bool:
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
         clause = row[match.start():end]
-        # Plain copy-ready commands still require all operational context.
-        if not re.search(r'[가-힣]', clause):
+        prohibition = r'(?:실행|조회|확인|수행|점검|사용|삭제)하지\s*(?:마|말)\S*|' \
+                      r'(?:실행|조회|확인|수행|점검|사용|삭제)할\s*필요(?:가)?\s*없\S*'
+        remainder = re.sub(prohibition, '', clause)
+        if re.search(r'(?:실행|조회|확인|사용|삭제|변경|수정|재시작|설정|입력|수행|점검)\s*'
+                     r'(?:하|해|합|할)|보내|수집(?:하|해)|추출(?:하|해)|\b(?:run|execute)\b',
+                     remainder, re.IGNORECASE):
             return True
-        if re.search(r'실행(?:하|해|합|할)|조회(?:하|해|합|할)|확인(?:하|해|합|할)|'
-                     r'보내|수집(?:하|해)|추출(?:하|해)|수행(?:하|해)|점검(?:하|해)|'
-                     r'\b(?:run|execute)\b', clause, re.IGNORECASE):
-            # A prohibition alone is not a command to execute. Separate actual
-            # commands in the same item are examined independently above/below.
-            if not re.search(r'(?:실행|조회|확인|수행|점검)하지\s*(?:마|말)|'
-                             r'(?:실행|조회|확인|수행|점검)할\s*필요(?:가)?\s*없', clause):
-                return True
+        if re.search(prohibition, clause) or re.search(r'표준\s*오류|실패(?:하면|한|했|하였|한다면)', clause):
+            continue
+        # Unclassified mentions and bare commands remain conservative: only an
+        # explicit reference/prohibition is exempt, not a new command spelling.
+        return True
     return False
 
 
