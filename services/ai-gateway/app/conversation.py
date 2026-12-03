@@ -1440,6 +1440,29 @@ def _has_relative_journal_window(rows: Iterable[str]) -> bool:
     return False
 
 
+def _has_executable_linux_step(row: str) -> bool:
+    """Distinguish instructions from cited failures, cautions and requested stderr."""
+    for block in re.findall(r'```(?:bash|sh|shell)?\s*\n(.*?)```', row, re.DOTALL | re.IGNORECASE):
+        if _LINUX_OPERATION.search(block):
+            return True
+    matches = list(_LINUX_OPERATION.finditer(row))
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
+        clause = row[match.start():end]
+        # Plain copy-ready commands still require all operational context.
+        if not re.search(r'[가-힣]', clause):
+            return True
+        if re.search(r'실행(?:하|해|합|할)|조회(?:하|해|합|할)|확인(?:하|해|합|할)|'
+                     r'보내|수집(?:하|해)|추출(?:하|해)|수행(?:하|해)|점검(?:하|해)|'
+                     r'\b(?:run|execute)\b', clause, re.IGNORECASE):
+            # A prohibition alone is not a command to execute. Separate actual
+            # commands in the same item are examined independently above/below.
+            if not re.search(r'(?:실행|조회|확인|수행|점검)하지\s*(?:마|말)|'
+                             r'(?:실행|조회|확인|수행|점검)할\s*필요(?:가)?\s*없', clause):
+                return True
+    return False
+
+
 def community_actionability_issues(result: dict[str, Any]) -> tuple[str, ...]:
     """Return missing operational context for Linux commands and log collection requests."""
     if capability_result_complete(result):
@@ -1452,7 +1475,7 @@ def community_actionability_issues(result: dict[str, Any]) -> tuple[str, ...]:
         for item in (*list(report.get("recommendedActions") or []), *list(report.get("unknowns") or []))
     ]
     text = "\n".join(item for item in rows if item)
-    operation_rows = [item for item in rows if _LINUX_OPERATION.search(item)]
+    operation_rows = [item for item in rows if _has_executable_linux_step(item)]
     has_linux_operation = bool(operation_rows)
     has_log_request = bool(re.search(r'(?<![가-힣a-z])로그(?!아웃|인)|/var/log/|journalctl', text, re.IGNORECASE))
     # A Windows Event Viewer request is not a Linux host operation.
@@ -1487,7 +1510,10 @@ def community_actionability_issues(result: dict[str, Any]) -> tuple[str, ...]:
     needs_service = "systemctl" in lowered or bool(re.search(r"journalctl\s+.*?(?:-u\s|--unit[= ])", lowered))
     if needs_service and not _SERVICE_UNIT.search(text):
         issues.append("missing-service-unit")
-    if not any(marker in text for marker in ("정상 기준", "성공 기준", "이면 정상", "오류 없이", "Active: active")):
+    exit_zero_criterion = re.search(
+        r'종료\s*코드(?:가|는)?\s*0\s*(?:이어야|이면|인\s*경우)', text.replace('`', ''),
+    )
+    if not exit_zero_criterion and not any(marker in text for marker in ("정상 기준", "성공 기준", "이면 정상", "오류 없이", "Active: active")):
         issues.append("missing-success-criteria")
     if has_log_request and "/var/log/" not in text and not re.search(
         r"journalctl\s+(?:-u\s+\S+|-k\b|--dmesg\b)", text, re.IGNORECASE,

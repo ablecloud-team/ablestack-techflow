@@ -38,3 +38,32 @@ class ActionabilityGenerationContractTests(unittest.TestCase):
             '오류 시각 전후 로그를 확인합니다. 비밀번호와 토큰은 마스킹합니다.'
         ]
         self.assertEqual((), community_actionability_issues(report))
+
+    def test_cited_failed_commands_and_requested_stderr_are_not_new_execution_steps(self):
+        report = {'state': 'ANSWERED', 'report': {'recommendedActions': [
+            'KVM 호스트에서 관리자 권한으로 ssh admin@<HOST>에 접속합니다.\n'
+            '```bash\nsudo qemu-img snapshot -l <IMAGE>\n```\n'
+            '두 조회가 모두 종료 코드 0이어야 합니다.',
+            '`qemu-img info` 또는 목록 조회가 실패하면 빈 목록으로 해석하지 마십시오.',
+            '실패한 `qemu-img snapshot -d`의 표준 오류와 위 두 조회 결과를 기술지원센터에 전달합니다.',
+        ], 'unknowns': ['종료 코드 1과 함께 반환된 `qemu-img snapshot -d`의 표준 오류 내용']}}
+        self.assertEqual((), community_actionability_issues(report))
+
+    def test_prohibition_does_not_hide_a_different_actual_command(self):
+        report = {'state': 'ANSWERED', 'report': {'recommendedActions': [
+            '`qemu-img snapshot -d`는 실행하지 마십시오. sudo qemu-img snapshot -l <IMAGE>를 조회합니다.'
+        ]}}
+        issues = community_actionability_issues(report)
+        for expected in ('missing-execution-target', 'missing-access-example', 'missing-success-criteria'):
+            self.assertIn(expected, issues)
+
+    def test_bare_copyable_command_still_requires_context(self):
+        report = {'state': 'ANSWERED', 'report': {'recommendedActions': ['sudo qemu-img info <IMAGE>']}}
+        self.assertIn('missing-execution-target', community_actionability_issues(report))
+
+    def test_error_exit_or_negated_zero_is_not_a_success_criterion(self):
+        for outcome in ('종료 코드 1이면 실패합니다.', '종료 코드 0이어도 실패할 수 있습니다.'):
+            report = {'state': 'ANSWERED', 'report': {'recommendedActions': [
+                'KVM 호스트에서 ssh admin@<HOST>로 접속해 sudo qemu-img info <IMAGE>를 조회합니다. '+outcome
+            ]}}
+            self.assertIn('missing-success-criteria', community_actionability_issues(report))
