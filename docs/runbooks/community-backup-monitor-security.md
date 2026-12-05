@@ -83,10 +83,28 @@ WSL `ops.env`에 GPG Homedir, Passphrase File과 `TECHFLOW_RESTORE_SOCKET_USER=w
 | `capacity:filesystem` | `df -h`, `df -i`, 업로드 보존 | 만료·고아 파일 정리 후 업로드 제한 검토 |
 | `security:mail-driver` | Flarum Mail Driver | 즉시 smtp로 복귀, Sendmail 사용 금지 |
 
-정상 상태의 최초 점검과 정상 유지 상태는 Chat으로 보내지 않는다. 신규 장애와
-장애 내용 변경은 즉시 알리고, 같은 장애가 계속되면 1시간 뒤에만 재알림한다.
-활성 장애가 모두 해제되어 정상으로 바뀌면 복구 알림을 한 번 보내며, 이후 정상
-상태가 계속되는 동안에는 주기 알림을 보내지 않는다.
+정상 상태의 최초 점검과 정상 유지는 Chat으로 보내지 않는다. WARNING은 새 종류가
+발생했을 때 한 번만 보내며, 같은 WARNING의 시간별 재발송과 WARNING만 해제된
+정상 메시지는 보내지 않는다. HTTP 코드·용량 수치·오류 건수만 바뀌어도 같은 조건이면
+새 알림으로 보지 않으며, 실제 값은 `status.json`과 Metric에 계속 기록한다.
+
+CRITICAL은 새 발생·종류 변경 시 즉시 보내고, 지속되면 `TECHFLOW_ALERT_COOLDOWN_SECONDS`
+(기본 3600초) 뒤 재알림한다. CRITICAL이 있었던 경보 상태가 모두 해제되면 복구 알림을
+한 번 보내며 이후 정상 유지 메시지는 없다. 전송 실패는 완료로 기록하지 않고 다시 시도한다.
+
+AI Health는 `TECHFLOW_AI_FAILURE_THRESHOLD`(기본 3회) 연속 실패 시 WARNING에서
+CRITICAL로 승격한다. 성공하면 실패 횟수를 0으로 초기화한다. `http.*.code`는 실제
+HTTP 응답을 유지하며 `curlExit`로 DNS·연결·TLS·시간 초과를 구분한다. HTTP 200을
+받았더라도 전송 실패가 있으면 정상으로 판정하지 않는다. 공개 HTTPS는 인증서를 검증한다.
+
+`last-alert.fingerprint`, `last-alert.critical-count`, `last-alert.epoch`는 확인된 알림 상태,
+`ai-health-failures.count`는 연속 AI 점검 실패 횟수다. 기존 Fingerprint는 이전 `status.json`의
+확정된 관측과 일치할 때만 조건 단위로 전환한다. 경보를 끄기 위해 파일을 지우거나
+정상 상태로 덮어쓰지 않는다.
+
+AI HTTP 502와 내부 SSH/Health 실패가 함께 있으면 AI 호스트 또는 연동 경로의 실제
+장애로 확인한다. 같은 대역에서 ARP 응답까지 없으면 승인된 VM/호스트 콘솔에서 전원·가상 NIC·
+가상 네트워크를 확인한다. 단순 경보 억제로 정상 처리하거나 Community 서비스를 재시작하지 않는다.
 
 ## 보안 점검
 
