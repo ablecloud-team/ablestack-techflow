@@ -21,6 +21,8 @@ alerts_tmp=$(mktemp "$STATE_ROOT/alerts.XXXXXX")
 trap 'rm -f "$tmp" "$alerts_tmp"' EXIT INT TERM
 
 declare -a alerts=()
+read -r last_fingerprint previous_critical_count <<<"$(python3 "$SCRIPT_DIR/alert_policy.py" checkpoint --state-root "$STATE_ROOT")"
+[[ "$last_fingerprint" != - ]] || last_fingerprint=''
 declare -A service_state=()
 for service in nginx "$PHP_FPM_SERVICE" mariadb; do
   state=$(systemctl is-active "$service" 2>/dev/null || true)
@@ -30,22 +32,30 @@ done
 
 probe() {
   local url=$1 host_header=${2:-}
-  local output
+  local output curl_exit=0
   if [[ -n "$host_header" ]]; then
-    output=$(curl -kfsS --max-time 15 -H "Host: $host_header" -H 'X-Forwarded-Proto: https' \
-      -o /dev/null -w '%{http_code} %{time_total}' "$url" 2>/dev/null) || output="000 15"
+    output=$(curl -sS --max-time 15 -H "Host: $host_header" -H 'X-Forwarded-Proto: https' \
+      -o /dev/null -w '%{http_code} %{time_total}' "$url" 2>/dev/null) || curl_exit=$?
   else
-    output=$(curl -kfsS --max-time 15 -o /dev/null -w '%{http_code} %{time_total}' "$url" 2>/dev/null) || output="000 15"
+    output=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{time_total}' "$url" 2>/dev/null) || curl_exit=$?
   fi
-  printf '%s' "$output"
+  if [[ ! "$output" =~ ^[0-9]{3}[[:space:]][0-9.]+$ ]]; then output='000 0'; curl_exit=2; fi
+  printf '%s %s' "$output" "$curl_exit"
 }
 
-read -r local_code local_time <<<"$(probe "$FLARUM_LOCAL_URL" "$FLARUM_HOST_HEADER")"
-read -r public_code public_time <<<"$(probe "$FLARUM_PUBLIC_URL")"
-read -r ai_code ai_time <<<"$(probe "$AI_HEALTH_URL")"
-[[ "$local_code" == 200 ]] || alerts+=("CRITICAL:http:community-local:$local_code")
-[[ "$public_code" == 200 ]] || alerts+=("CRITICAL:http:community-public:$public_code")
-[[ "$ai_code" == 200 ]] || alerts+=("WARNING:http:ai-orchestration:$ai_code")
+read -r local_code local_time local_curl_exit <<<"$(probe "$FLARUM_LOCAL_URL" "$FLARUM_HOST_HEADER")"
+read -r public_code public_time public_curl_exit <<<"$(probe "$FLARUM_PUBLIC_URL")"
+read -r ai_code ai_time ai_curl_exit <<<"$(probe "$AI_HEALTH_URL")"
+[[ "$local_code" == 200 && "$local_curl_exit" == 0 ]] || alerts+=("CRITICAL:http:community-local:$local_code/curl-$local_curl_exit")
+[[ "$public_code" == 200 && "$public_curl_exit" == 0 ]] || alerts+=("CRITICAL:http:community-public:$public_code/curl-$public_curl_exit")
+previous_ai_failures=$(cat "$STATE_ROOT/ai-health-failures.count" 2>/dev/null || echo 0)
+[[ "$previous_ai_failures" =~ ^[0-9]+$ ]] || previous_ai_failures=0
+read -r ai_severity ai_failures <<<"$(python3 "$SCRIPT_DIR/alert_policy.py" ai-health \
+  --code "$((10#$ai_code))" --previous-failures "$previous_ai_failures" --threshold "$AI_FAILURE_THRESHOLD" --curl-exit "$ai_curl_exit")"
+printf '%s' "$ai_failures" >"$STATE_ROOT/ai-health-failures.count.tmp"
+chmod 0600 "$STATE_ROOT/ai-health-failures.count.tmp"
+mv "$STATE_ROOT/ai-health-failures.count.tmp" "$STATE_ROOT/ai-health-failures.count"
+[[ "$ai_severity" == none ]] || alerts+=("$ai_severity:http:ai-orchestration:$ai_code/curl-$ai_curl_exit")
 
 disk_used=$(df -P "$APP_ROOT" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
 inode_used=$(df -Pi "$APP_ROOT" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
@@ -93,7 +103,8 @@ done
 printf '%s\n' "${alerts[@]:-}" | sed '/^$/d' >"$alerts_tmp"
 STATUS_PATH="$tmp" ALERTS_PATH="$alerts_tmp" NOW="$now" \
   LOCAL_CODE="$local_code" LOCAL_TIME="$local_time" PUBLIC_CODE="$public_code" PUBLIC_TIME="$public_time" \
-  AI_CODE="$ai_code" AI_TIME="$ai_time" DISK_USED="$disk_used" INODE_USED="$inode_used" \
+  AI_CODE="$ai_code" AI_TIME="$ai_time" LOCAL_CURL_EXIT="$local_curl_exit" PUBLIC_CURL_EXIT="$public_curl_exit" AI_CURL_EXIT="$ai_curl_exit" \
+  AI_FAILURES="$ai_failures" AI_FAILURE_THRESHOLD="$AI_FAILURE_THRESHOLD" DISK_USED="$disk_used" INODE_USED="$inode_used" \
   BACKUP_AGE="$backup_age" BACKUP_OK="$backup_ok" UPLOAD_BYTES="$upload_bytes" LOG_ERRORS="$log_errors" MAIL_DRIVER="$mail_driver" \
   NGINX_STATE="${service_state[nginx]}" PHP_STATE="${service_state[$PHP_FPM_SERVICE]}" MARIA_STATE="${service_state[mariadb]}" \
   python3 <<'PY'
@@ -107,9 +118,10 @@ status = {
     'collectedAt': os.environ['NOW'],
     'services': {'nginx': os.environ['NGINX_STATE'], 'php-fpm': os.environ['PHP_STATE'], 'mariadb': os.environ['MARIA_STATE']},
     'http': {
-        'communityLocal': {'code': int(os.environ['LOCAL_CODE']), 'seconds': float(os.environ['LOCAL_TIME'])},
-        'communityPublic': {'code': int(os.environ['PUBLIC_CODE']), 'seconds': float(os.environ['PUBLIC_TIME'])},
-        'aiOrchestration': {'code': int(os.environ['AI_CODE']), 'seconds': float(os.environ['AI_TIME'])},
+        'communityLocal': {'code': int(os.environ['LOCAL_CODE']), 'seconds': float(os.environ['LOCAL_TIME']), 'curlExit': int(os.environ['LOCAL_CURL_EXIT'])},
+        'communityPublic': {'code': int(os.environ['PUBLIC_CODE']), 'seconds': float(os.environ['PUBLIC_TIME']), 'curlExit': int(os.environ['PUBLIC_CURL_EXIT'])},
+        'aiOrchestration': {'code': int(os.environ['AI_CODE']), 'seconds': float(os.environ['AI_TIME']), 'curlExit': int(os.environ['AI_CURL_EXIT']),
+                            'failureStreak': int(os.environ['AI_FAILURES']), 'failureThreshold': int(os.environ['AI_FAILURE_THRESHOLD'])},
     },
     'capacity': {'diskUsedPercent': int(os.environ['DISK_USED']), 'inodeUsedPercent': int(os.environ['INODE_USED']), 'uploadBytes': int(os.environ['UPLOAD_BYTES'])},
     'backup': {'ageSeconds': int(os.environ['BACKUP_AGE']), 'integrity': os.environ['BACKUP_OK'] == '1'},
@@ -144,9 +156,10 @@ chmod 0640 "$STATE_ROOT/metrics.prom.tmp"
 chown root:adm "$STATE_ROOT/metrics.prom.tmp"
 mv "$STATE_ROOT/metrics.prom.tmp" "$STATE_ROOT/metrics.prom"
 
-fingerprint=$(sha256sum "$alerts_tmp" | awk '{print $1}')
-last_fingerprint=$(cat "$STATE_ROOT/last-alert.fingerprint" 2>/dev/null || true)
+fingerprint=$(python3 "$SCRIPT_DIR/alert_policy.py" fingerprint --alerts-file "$alerts_tmp")
+critical_count=$(grep -c '^CRITICAL:' "$alerts_tmp" || true)
 last_sent=$(cat "$STATE_ROOT/last-alert.epoch" 2>/dev/null || echo 0)
+[[ "$last_sent" =~ ^[0-9]+$ ]] || last_sent=0
 current_epoch=$(date +%s)
 notification=$(python3 "$SCRIPT_DIR/alert_policy.py" \
   --current-count "${#alerts[@]}" \
@@ -154,13 +167,15 @@ notification=$(python3 "$SCRIPT_DIR/alert_policy.py" \
   --previous-fingerprint "$last_fingerprint" \
   --last-sent-epoch "$last_sent" \
   --current-epoch "$current_epoch" \
-  --cooldown-seconds "$ALERT_COOLDOWN_SECONDS")
+  --cooldown-seconds "$ALERT_COOLDOWN_SECONDS" \
+  --current-critical-count "$critical_count" \
+  --previous-critical-count "$previous_critical_count")
 notification_sent=0
 
 if [[ "$notification" != none ]]; then
-  if [[ -r /etc/techflow-community-ops/alert.env ]]; then
+  if [[ -r "$ALERT_CONFIG" ]]; then
     # shellcheck disable=SC1091
-    source /etc/techflow-community-ops/alert.env
+    source "$ALERT_CONFIG"
   fi
   if [[ -n ${TECHFLOW_CHAT_WEBHOOK_URL:-} ]]; then
     if [[ "$notification" == recovery ]]; then
@@ -177,14 +192,15 @@ fi
 
 if [[ "$notification" == none || "$notification_sent" == 1 ]]; then
   printf '%s' "$fingerprint" >"$STATE_ROOT/last-alert.fingerprint"
+  printf '%s' "$critical_count" >"$STATE_ROOT/last-alert.critical-count"
 fi
 if [[ "$notification_sent" == 1 ]]; then
   printf '%s' "$current_epoch" >"$STATE_ROOT/last-alert.epoch"
 fi
 
-printf '%s\t%s\talerts=%s\n' "$now" "$fingerprint" "${#alerts[@]}" >>"$LOG_ROOT/monitor.log"
+printf '%s\t%s\talerts=%s notification=%s sent=%s\n' "$now" "$fingerprint" "${#alerts[@]}" "$notification" "$notification_sent" >>"$LOG_ROOT/monitor.log"
 if ((${#alerts[@]} > 0)); then
-  printf 'monitor=alert count=%s status=%s\n' "${#alerts[@]}" "$STATE_ROOT/status.json"
+  printf 'monitor=alert count=%s notification=%s sent=%s status=%s\n' "${#alerts[@]}" "$notification" "$notification_sent" "$STATE_ROOT/status.json"
   exit 2
 fi
-printf 'monitor=passed services=3/3 http=200/200/200 backup=passed disk=%s%% inode=%s%%\n' "$disk_used" "$inode_used"
+printf 'monitor=passed services=3/3 http=200/200/200 backup=passed disk=%s%% inode=%s%% notification=%s sent=%s\n' "$disk_used" "$inode_used" "$notification" "$notification_sent"
