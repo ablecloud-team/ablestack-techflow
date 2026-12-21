@@ -893,7 +893,7 @@ def create_app(
                         productVersion=request.product_version or 'diplo', artifactIds=artifact_ids,
                         locale='ko-KR', classification='D0'), correlation_id)
                     generated['attachmentFailureRecorded'] = any('[첨부 처리 안내]' in str(t.get('content')) for t in turns)
-                    answer = format_knowledge_base(generated)
+                    answer = format_knowledge_base(generated, reported_version=request.product_version)
                     if generated.get('state') != 'ANSWERED' or not answer:
                         raise RuntimeError('late KB synthesis is not ready')
                     current_source = flarum_client.visible_post_details(request.discussion_id, request.post_id)
@@ -1019,7 +1019,7 @@ def create_app(
                     knowledge_result['recommendationOnly'] = selected_resolution_is_unverified_recommendation(
                         turns, str(result['resolvedPostId']),
                     )
-                    knowledge_answer = format_knowledge_base(knowledge_result)
+                    knowledge_answer = format_knowledge_base(knowledge_result, reported_version=request.product_version)
                     if knowledge_result.get("state") == "FAILED" or not knowledge_answer:
                         raise HTTPException(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

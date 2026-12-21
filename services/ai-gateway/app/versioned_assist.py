@@ -170,6 +170,24 @@ def _is_mold_template_upload_question(question: str) -> bool:
         and any(term in text for term in ("업로드", "upload", "url로 등록", "url registration"))
     )
 
+MOLD_VM_PLACEMENT_MARKERS: tuple[str, ...] = (
+    "Unable to create a deployment for", "planDeployment", "InsufficientServerCapacityException",
+    "VirtualMachineManagerImpl", "기본 스토리지", "스토리지 태그",
+    "KVM 트래픽 라벨", "TrafficTypesTab", "가상머신용 네트워크",
+)
+
+
+def _is_mold_vm_placement_question(question: str) -> bool:
+    text = question.casefold()
+    if "unable to create a deployment for" in text:
+        return True
+    return (
+        "mold" in text and bool(re.search(r'\bvm\b|가상\s*머신', text))
+        and any(term in text for term in ("시작", "배치", "배포"))
+        and any(term in text for term in ("실패", "오류"))
+        and any(term in text for term in ("스토리지", "스토어", "l2", "오퍼링"))
+    )
+
 MOLD_STORAGE_SECURITY_MARKERS: tuple[str, ...] = (
     'podman', 'containers/storage', 'overlay', 'GraphDriver', 'UpperDir', 'LowerDir',
     'UID', 'GID', 'getent', 'stat', 'ccvm_bootstrap.sh', 'nfs-server.service',
@@ -446,6 +464,8 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
                         'gfs_manage.py', 'create_gfs', 'cloud-vm-wizard', 'Installation Destination', 'WWID', 'LUN'))
     if _is_mold_storage_security_question(question):
         anchors.extend(MOLD_STORAGE_SECURITY_MARKERS)
+    if _is_mold_vm_placement_question(question):
+        anchors.extend(MOLD_VM_PLACEMENT_MARKERS)
     if _is_network_request_failure_question(question):
         anchors.extend(NETWORK_REQUEST_FAILURE_MARKERS)
     if _is_kvm_external_import_question(question):
@@ -519,6 +539,8 @@ def _relevance_score(question: str, item: dict[str, Any]) -> int:
         # resource contain many unrelated settings and operations.
         score += sum(14 for term in MOLD_TEMPLATE_UPLOAD_MARKERS
                      if term.casefold() in str(item.get("content") or "").casefold())
+    if _is_mold_vm_placement_question(question):
+        score += sum(12 for term in MOLD_VM_PLACEMENT_MARKERS if term.casefold() in searchable)
     if _is_ccvm_preflight_question(question):
         path = str(item.get('path') or '').casefold()
         directory = _ccvm_failure_stage(question) == 'DIRECTORY'
@@ -1038,8 +1060,14 @@ def format_public_answer(result: dict[str, Any]) -> str | None:
     return "\n".join(lines).strip()
 
 
-def format_knowledge_base(result: dict[str, Any]) -> str | None:
+def format_knowledge_base(result: dict[str, Any], *, reported_version: str | None = None) -> str | None:
     """Render the resolved conversation as a stable Knowledge Base article body."""
+    # Retrieval uses a default Diplo profile, not a verified installation or support matrix.
+    declared = (reported_version or "").strip()
+    version_note = "적용 가능한 제품 버전은 확인되지 않았습니다."
+    if re.fullmatch(r"(?:ABLESTACK\s+)?(?:(?:Diplo|Europa)\s+)?v?\d+\.\d+\.\d+(?:[-+][a-z0-9.-]+)?",
+                    declared, re.IGNORECASE):
+        version_note = f"문의에 명시된 제품 버전: {declared}. 다른 버전의 적용 여부는 확인되지 않았습니다."
     if result.get("state") in {"NEEDS_INFORMATION", "ABSTAINED"}:
         needed = result.get("questionsNeeded") or (result.get("plan") or {}).get("questionsNeeded") or []
         question = simplify_public_text(result.get("userQuestion"), [])
@@ -1061,7 +1089,7 @@ def format_knowledge_base(result: dict[str, Any]) -> str | None:
             "- 현재까지 확인한 내용과 이후 제공되는 자료를 같은 기술지원 맥락으로 계속 검토합니다.",
             "",
             "### 적용 버전",
-            "- ABLESTACK Diplo",
+            f"- {version_note}",
         ])
         return "\n".join(lines).strip()
     if result.get("state") != "ANSWERED" or not result.get("report"):
@@ -1131,7 +1159,7 @@ def format_knowledge_base(result: dict[str, Any]) -> str | None:
     lines.extend(f"- {value}" for value in considerations or ["별도의 추가 고려사항은 확인되지 않았습니다."])
 
     lines.extend(["", "### 적용 버전"])
-    lines.append("- ABLESTACK Diplo")
+    lines.append(f"- {version_note}")
     lines.extend(["", "> 이 문서는 포럼에서 선택된 해결 답변을 중심으로 TechFlow가 대화를 정리한 Knowledge Base입니다."])
     return "\n".join(line for line in lines if line is not None).strip()
 
