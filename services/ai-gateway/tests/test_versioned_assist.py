@@ -30,6 +30,41 @@ from app.platform_references import curated_platform_results
 
 
 class VersionedAssistPolicyTest(unittest.TestCase):
+    def test_mold_template_upload_prioritizes_limit_and_url_registration_sources(self):
+        question = ("Diplo v4.7.10에서 QCOW2 템플릿 업로드가 실패합니다. "
+                    "파일 51GB, 상한 50GB. 제한 설정과 CLI 또는 URL 등록 방법이 있나요?")
+        self.assertIn("max.template.iso.size", expand_retrieval_question(question))
+        self.assertIn("RegisterTemplateCmd", feature_source_terms(question))
+        generic = {"path": "ui/src/views/image/Templates.vue",
+                   "content": "Diplo QCOW2 template upload status"}
+        upload = {"path": "server/HypervisorTemplateAdapter.java",
+                  "content": "payload.setMaxUploadSize: max.template.iso.size"}
+        check = {"path": "server/NfsSecondaryStorageResource.java",
+                 "content": "createUploadEntity: Maximum file upload size exceeded"}
+        url = {"path": "server/DownloadMonitorImpl.java",
+               "content": "getMaxTemplateSizeInBytes reads max.template.iso.size"}
+        rows = [generic, url, upload, check]
+        ranked = relevant_results(question, rows)
+        self.assertEqual({row["path"] for row in ranked[:3]}, {x["path"] for x in (upload, check, url)})
+        sources = curated_platform_results(question)
+        product = [x for x in sources if x["sourceKind"] == "VERIFIED_PRODUCT_SOURCE"]
+        self.assertEqual(2, len(product))
+        self.assertTrue(all("ac966092f623b1f842bb1229c64c6009d57ae9a2" in x["path"] for x in product))
+        text = "\n".join(x["content"] for x in product)
+        for marker in ("새 로컬 업로드", "registerTemplate", "크기 제한을 우회하지 않는다", "Ready"):
+            self.assertIn(marker, text)
+        selected = select_context_results(question, {"CURATED_PLATFORM_REFERENCE": sources})
+        self.assertEqual(2, len(selected))
+
+    def test_volume_upload_and_snapshot_delete_do_not_get_template_limit_guidance(self):
+        for question in ("QCOW2 볼륨 업로드가 실패합니다. 50GB 제한이 있나요?",
+                         "qcow2 VM snapshot delete 실패 후 스냅샷 삭제를 확인하려면?"):
+            with self.subTest(question=question):
+                self.assertNotIn("max.template.iso.size", feature_source_terms(question))
+                self.assertFalse(any("템플릿 업로드의 max.template.iso.size" in x["symbol"]
+                                     or "일반 URL 다운로드에도 적용" in x["symbol"]
+                                     for x in curated_platform_results(question)))
+
     def test_latest_ccvm_directory_failure_outranks_resolved_preflight_history(self):
         question=('[Community 기술지원 제목]\nCCVM 배포 오류\n\n'
             '[참여자의 최신 추가 정보 또는 질문]\n해결되니 pcs 클러스터 호스트에 /vmconfig/ccvm 폴더생성 명령 실패가 나옵니다.\n\n'
@@ -827,6 +862,9 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         source = Path(__file__).parents[1] / "app" / "data" / "versioned-assist-golden-v1.json"
         payload = json.loads(source.read_text(encoding="utf-8"))
         self.assertEqual(payload["caseCount"], len(payload["cases"]))
+        upload = next(x for x in payload["cases"] if x["caseKey"] == "COMMUNITY-226-MOLD-TEMPLATE-UPLOAD-SIZE-001")
+        self.assertIn("max.template.iso.size", upload["requiredPublicGuidance"])
+        self.assertIn("URL로 등록하면 크기 제한이 없다", upload["forbiddenPublicClaims"])
         self.assertEqual(["증상", "원인", "해결 방법", "추가 고려사항", "적용 버전"], payload["publicDocumentSections"])
         pairs = {(item["expectedCurrentAssessment"], item["expectedPreviewAssessment"]) for item in payload["cases"]}
         self.assertIn(("CURRENT_DEFECT", "PREVIEW_IMPROVED"), pairs)
