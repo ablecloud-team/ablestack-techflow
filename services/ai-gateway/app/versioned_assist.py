@@ -154,6 +154,22 @@ MOLD_MARKERS: tuple[str, ...] = (
     "virtual router", "cloudstack api", "api command", "async job", "libvirt", "qemu", "kvm", "virsh",
 )
 
+MOLD_TEMPLATE_UPLOAD_MARKERS: tuple[str, ...] = (
+    "max.template.iso.size", "MaxTemplateAndIsoSize", "setMaxUploadSize",
+    "Maximum file upload size exceeded", "createUploadEntity",
+    "HypervisorTemplateAdapter", "NfsSecondaryStorageResource",
+    "RegisterTemplateCmd", "getMaxTemplateSizeInBytes",
+)
+
+def _is_mold_template_upload_question(question: str) -> bool:
+    text = question.casefold()
+    if "max.template.iso.size" in text:
+        return True
+    return bool(
+        any(term in text for term in ("템플릿", "template", "registertemplate"))
+        and any(term in text for term in ("업로드", "upload", "url로 등록", "url registration"))
+    )
+
 MOLD_STORAGE_SECURITY_MARKERS: tuple[str, ...] = (
     'podman', 'containers/storage', 'overlay', 'GraphDriver', 'UpperDir', 'LowerDir',
     'UID', 'GID', 'getent', 'stat', 'ccvm_bootstrap.sh', 'nfs-server.service',
@@ -400,6 +416,8 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
     if _is_snapshot_delete_question(question):
         return SNAPSHOT_DELETE_MARKERS
     anchors: list[str] = []
+    if _is_mold_template_upload_question(question):
+        anchors.extend(MOLD_TEMPLATE_UPLOAD_MARKERS)
     if _is_ccvm_preflight_question(question):
         if _ccvm_failure_stage(question) == 'DIRECTORY':
             anchors.extend(('create_ccvm_cloudinit.py', 'mkdir -p', 'tools/vmconfig/ccvm'))
@@ -496,6 +514,11 @@ def _relevance_score(question: str, item: dict[str, Any]) -> int:
         if 'guest-fsfreeze' in searchable and not any(term in searchable for term in ('deletesnapshot', 'deletesnapshotfile')):
             return 0
         return score + sum(16 for term in SNAPSHOT_DELETE_MARKERS if term.casefold() in searchable)
+    if _is_mold_template_upload_question(question):
+        # Match content, not just a broad class name: Config and the SSVM
+        # resource contain many unrelated settings and operations.
+        score += sum(14 for term in MOLD_TEMPLATE_UPLOAD_MARKERS
+                     if term.casefold() in str(item.get("content") or "").casefold())
     if _is_ccvm_preflight_question(question):
         path = str(item.get('path') or '').casefold()
         directory = _ccvm_failure_stage(question) == 'DIRECTORY'
@@ -621,7 +644,12 @@ def select_context_results(question: str, results_by_profile: dict[str, list[dic
     selected: list[dict[str, Any]] = []
     for profile_id in VERSIONED_SOURCE_PROFILES:
         if _is_specialized_question(question):
-            if _is_network_request_failure_question(question):
+            if _is_mold_template_upload_question(question):
+                limit = {
+                    "SHARED_DOCS": 3, "CLOUD_DIPLO": 6,
+                    CURATED_PLATFORM_PROFILE: 3, "CLOUD_EUROPA": 1,
+                }.get(profile_id, 1)
+            elif _is_network_request_failure_question(question):
                 limit = {
                     "SHARED_DOCS": 3,
                     "CLOUD_DIPLO": 6,

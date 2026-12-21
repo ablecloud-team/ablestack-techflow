@@ -12,6 +12,28 @@
   },
   "entries": [
     {
+      "entryId": "MOLD-TEMPLATE-LOCAL-UPLOAD-SIZE-001",
+      "authority": "VERIFIED_PRODUCT_SOURCE",
+      "reviewedBy": "codex-source-review",
+      "reviewedAt": "2026-12-21",
+      "title": "Mold 로컬 템플릿 업로드의 max.template.iso.size 적용",
+      "sourceLocator": "https://github.com/ablecloud-team/ablestack-cloud/blob/ac966092f623b1f842bb1229c64c6009d57ae9a2/server/src/main/java/com/cloud/template/HypervisorTemplateAdapter.java#L516-L526",
+      "matchTerms": ["템플릿", "template", "max.template.iso.size"],
+      "requiredTermGroups": [["업로드", "upload", "max.template.iso.size"]],
+      "content": "Diplo ABLESTACK-4.7.10 및 최신 비교 소스에서 글로벌 설정 max.template.iso.size의 기본값은 50이다. 로컬 템플릿 업로드의 HypervisorTemplateAdapter.postUploadAllocation은 설정의 현재 값을 읽어 setMaxUploadSize로 전달한다. NfsSecondaryStorageResource.createUploadEntity는 1024³ 바이트 단위로 올림한 Content Length를 이 값과 비교하며, 초과하면 Maximum file upload size exceeded를 반환한다. 고정 제품 제한이나 QCOW2 포맷 오류가 아니다. 관리자는 Mold → 구성 → 글로벌 설정에서 해당 항목을 조정한 뒤 새 로컬 업로드 요청으로 재시도한다. 파일 크기와 전송 여유, 2차 스토리지 가용 공간 및 계정·도메인 한도를 별도로 확인한다. 실제 설치 환경에서 변경·성공을 확인하지 않았다면 완료로 말하지 않는다. 검증 기준은 대상 Zone에서 템플릿이 Ready가 되고 새 실패 경보가 없는 것이다."
+    },
+    {
+      "entryId": "MOLD-TEMPLATE-URL-REGISTRATION-SIZE-001",
+      "authority": "VERIFIED_PRODUCT_SOURCE",
+      "reviewedBy": "codex-source-review",
+      "reviewedAt": "2026-12-21",
+      "title": "Mold registerTemplate의 일반 URL 다운로드에도 적용되는 상한",
+      "sourceLocator": "https://github.com/ablecloud-team/ablestack-cloud/blob/ac966092f623b1f842bb1229c64c6009d57ae9a2/server/src/main/java/com/cloud/storage/download/DownloadMonitorImpl.java#L334-L339",
+      "matchTerms": ["템플릿", "template", "max.template.iso.size"],
+      "requiredTermGroups": [["업로드", "upload", "url로 등록", "url registration", "registertemplate", "max.template.iso.size"]],
+      "content": "Diplo ABLESTACK-4.7.10의 RegisterTemplateCmd는 HTTP(S) URL을 받는다. 브라우저 로컬 전송 대신 이미지 → 템플릿 → URL로 템플릿 등록 또는 인증된 클라이언트의 registerTemplate API를 사용할 수 있지만, 일반 2차 스토리지 다운로드의 DownloadMonitorImpl.getMaxTemplateSizeInBytes도 max.template.iso.size를 읽으므로 크기 제한을 우회하지 않는다. 2차 스토리지 VM이 접근할 수 있는 승인된 URL을 사용하고 QCOW2/KVM, 대상 Zone과 용량 제한을 확인한다. CLI로 저장소에 파일만 복사하거나 DB를 변경하는 방식은 관리형 템플릿 등록을 대체하지 않는다."
+    },
+    {
       "entryId": "QCOW2-MISSING-SNAPSHOT-RECOVERY-001",
       "authority": "VERIFIED_PRODUCT_SOURCE",
       "reviewedBy": "codex-source-review",

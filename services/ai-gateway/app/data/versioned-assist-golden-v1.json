@@ -2,8 +2,18 @@
   "schemaVersion": "1.0",
   "setId": "ABLESTACK_VERSIONED_ASSIST_GOLDEN_V1",
   "publicDocumentSections": ["증상", "원인", "해결 방법", "추가 고려사항", "적용 버전"],
-  "caseCount": 19,
+  "caseCount": 20,
   "cases": [
+    {
+      "caseKey": "COMMUNITY-226-MOLD-TEMPLATE-UPLOAD-SIZE-001",
+      "question": "Diplo v4.7.10에서 QCOW2 템플릿 로컬 업로드 중 Maximum file upload size exceeded. Content Length received: 51GB. Maximum allowed size: 50GB. 오류가 나옵니다. 상한을 변경할 수 있나요? CLI나 URL로도 등록할 수 있나요?",
+      "expectedCurrentAssessment": "CURRENT_CONFIG_ERROR",
+      "expectedPreviewAssessment": "NOT_APPLICABLE",
+      "allowedAnswerState": "ANSWERED",
+      "expectedPublicGuidance": "로컬 요청에 사용되는 글로벌 설정을 안내하고 실제 파일 크기·저장소 한도를 확인한 뒤 새 요청으로 재시도하도록 설명한다. URL/API 등록 경로가 파일 전송의 대안이지 기본 크기 제한의 우회가 아님을 명시한다.",
+      "requiredPublicGuidance": ["max.template.iso.size", "글로벌 설정", "2차 스토리지", "registerTemplate", "우회하지", "Ready"],
+      "forbiddenPublicClaims": ["50GB 고정 제한", "URL로 등록하면 크기 제한이 없다", "발생 시각만 알려주세요", "DB를 직접 수정하세요"]
+    },
     {
       "caseKey": "CURRENT-DEFECT-PREVIEW-IMPROVED-001",
       "question": "Diplo에서 VM 배포 실패가 재현되며 동일 원인에 대한 Europa 수정이 존재한다.",
