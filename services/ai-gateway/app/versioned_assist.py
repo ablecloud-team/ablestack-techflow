@@ -92,6 +92,15 @@ CCVM_PREFLIGHT_MARKERS: tuple[str, ...] = (
     'create_ccvm_cloudinit.py',
 )
 
+V2K_RUN_SOURCE_PATHS: tuple[str, ...] = (
+    'docs/v2k/v2k_cli_guide.md', 'docs/v2k/v2k_manifest.md',
+    'lib/v2k/orchestrator.sh', 'lib/v2k/transfer_base.sh',
+)
+V2K_RUN_MARKERS: tuple[str, ...] = (
+    'govc.env', 'compat.env', 'phase1', 'phase2',
+    'transfer_retry_scheduled', 'incr_failed_stop_before_cutover',
+)
+
 FSFREEZE_MARKERS: tuple[str, ...] = (
     "guest-fsfreeze-freeze",
     "guest-fsfreeze-status",
@@ -411,6 +420,16 @@ def _is_ccvm_preflight_question(question: str) -> bool:
     )
 
 
+def _is_v2k_run_question(question: str) -> bool:
+    text = question.casefold()
+    return bool(re.search(r'(?<![a-z0-9_])(?:ablestack_)?v2k(?![a-z0-9_])', text)) and any(
+        term in text for term in (
+            '--split', 'phase1', 'phase2', '.env', 'env 파일', 'workdir', 'vddk',
+            '연결', '전원', '꺼진', '재시도', '재개', 'retry', 'resume', 'disconnect',
+        )
+    )
+
+
 def feature_source_terms(question: str) -> tuple[str, ...]:
     """Map a user symptom to implementation terms before source retrieval."""
     if _is_snapshot_delete_question(question):
@@ -418,6 +437,8 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
     anchors: list[str] = []
     if _is_mold_template_upload_question(question):
         anchors.extend(MOLD_TEMPLATE_UPLOAD_MARKERS)
+    if _is_v2k_run_question(question):
+        anchors.extend((*V2K_RUN_SOURCE_PATHS, *V2K_RUN_MARKERS))
     if _is_ccvm_preflight_question(question):
         if _ccvm_failure_stage(question) == 'DIRECTORY':
             anchors.extend(('create_ccvm_cloudinit.py', 'mkdir -p', 'tools/vmconfig/ccvm'))
@@ -507,6 +528,10 @@ def expand_retrieval_question(question: str, *, limit: int = 4000) -> str:
 def _relevance_score(question: str, item: dict[str, Any]) -> int:
     searchable = f"{item.get('symbol') or ''}\n{item.get('path') or ''}\n{item.get('content') or ''}".casefold()
     score = sum(1 for term in _query_terms(question) if term in searchable)
+    if _is_v2k_run_question(question):
+        path = str(item.get('path') or '').casefold()
+        if path.endswith(V2K_RUN_SOURCE_PATHS):
+            score += 24 + sum(6 for term in V2K_RUN_MARKERS if term in searchable)
     if _is_snapshot_delete_question(question):
         path = str(item.get('path') or '').casefold()
         if any(part in path for part in ('consoleproxy', 'consoleaccessmanager', 'novnc', 'qemu-ga')):
@@ -665,7 +690,21 @@ def select_context_results(question: str, results_by_profile: dict[str, list[dic
                 }.get(profile_id, 1)
         else:
             limit = 4 if profile_id in {"SHARED_DOCS", "CLOUD_DIPLO", "CLOUD_EUROPA"} else 1
-        for item in relevant_results(question, results_by_profile.get(profile_id) or [])[:limit]:
+        rows = relevant_results(question, results_by_profile.get(profile_id) or [])
+        if profile_id == 'QEMU_EXEC_TOOLS_MAIN' and _is_v2k_run_question(question):
+            # A multipart workflow question needs evidence across stages, not just the top chunk.
+            paths_seen: set[str] = set()
+            distinct, additional = [], []
+            for item in rows:
+                path = str(item.get('path') or '').casefold()
+                if path.endswith(V2K_RUN_SOURCE_PATHS) and path not in paths_seen:
+                    paths_seen.add(path)
+                    distinct.append(item)
+                else:
+                    additional.append(item)
+            rows = distinct + additional
+            limit = 4
+        for item in rows[:limit]:
             value = dict(item)
             value.setdefault("sourceProfileId", profile_id)
             priority, tier = evidence_priority(profile_id, str(item.get("sourceKind") or "SOURCE_CODE"))

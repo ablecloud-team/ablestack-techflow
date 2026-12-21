@@ -31,6 +31,7 @@ from app.conversation import (
     infer_reinstall_goal,
     reinstall_reset_result,
     hci_center_redeployment_result,
+    is_confirmed_resolution_report,
 )
 from app.embedding import MAX_INPUT_BYTES, validate_inputs
 from app.models import CommunityCaseCreateRequest, ComprehensiveQueryRequest, ComprehensiveSynthesisRequest
@@ -441,6 +442,52 @@ class ConversationProgressionTest(unittest.TestCase):
 
         self.assertFalse(is_resolution_progress_update(update))
         self.assertIsNone(resolution_progress_result(update))
+
+    def test_community_223_v2k_questions_are_not_a_success_report(self) -> None:
+        question = (
+            "ablestack_v2k tool 사용시 몇가지 궁금사항이 있어 문의드립니다.\n"
+            "1. 툴 실행 시 env 파일이 여러 번 뜨는데 정상 동작인지\n"
+            "2. VMware에서 꺼진 VM 이관 시 옵션 --split phase1 은 정상동작을 하지않던데, "
+            "꺼진 상태에서는 --split full 옵션만 사용해야하는지\n"
+            "3. 이관 도중 VMware 호스트 연결이 잠시 꺼지면 이관하던 host에서는 어떻게동작하는지"
+        )
+        self.assertFalse(is_resolution_progress_update(question))
+        self.assertFalse(is_confirmed_resolution_report(question))
+        self.assertIsNone(resolution_progress_result(question))
+
+    def test_only_affirmative_user_report_can_short_circuit_analysis(self) -> None:
+        for text in (
+            "env 파일이 여러 번 뜨는데 정상 동작인지",
+            "VMware에서 phase1은 정상동작을 하지않던데",
+            "정상 동작하는 조건을 알려주세요.",
+            "정상 동작을 기대합니다.",
+            "> 조치 후 정상 동작합니다.\n다른 환경에서 실패했습니다.",
+            "[quote]문제가 해결되었습니다.[/quote]\n제 환경에서는 다릅니다.",
+            "설정을 변경하면 정상 동작한다고 합니다.",
+            "설치가 정상적으로 완료됐습니다라는 메시지가 표시되는지",
+            "v2k v0.9.5에서 .env가 vi로 열리고 편집기를 닫기 전에는 이관이 멈춥니다. 확인 가능할까요",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(is_resolution_progress_update(text))
+                self.assertFalse(is_confirmed_resolution_report(text))
+                self.assertIsNone(resolution_progress_result(text))
+
+        for text in (
+            "조치 후 정상 동작합니다.",
+            "재시도해서 마이그레이션에 성공했습니다.",
+            "같은 설정으로 돌렸더니 더 이상 발생하지 않습니다.",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_resolution_progress_update(text))
+                self.assertTrue(is_confirmed_resolution_report(text))
+                result = resolution_progress_result(text)
+                self.assertIsNotNone(result)
+                self.assertNotIn("네트워크", " ".join(result["report"]["recommendedActions"]))
+
+    def test_confirmed_outcome_does_not_replace_a_new_question(self) -> None:
+        text = "CCVM이 정상 동작합니다. 다음 설정은 어떻게 변경하나요?"
+        self.assertTrue(is_confirmed_resolution_report(text))
+        self.assertIsNone(resolution_progress_result(text))
 
     def test_continuing_failure_is_not_treated_as_resolution(self) -> None:
         for update in (

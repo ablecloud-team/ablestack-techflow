@@ -18,13 +18,30 @@ ROLE_LABELS = {
     "ASSISTANT": "TechFlow-Assistant",
 }
 
-_RESOLUTION_UPDATE_MARKERS = (
-    "더 이상 발생하지", "더 이상 문제가", "문제가 해결", "해결되었습니다", "해결됐", "해결되었",
-    "정상 동작", "정상적으로 동작", "조치 후 정상", "문제가 없어", "오류가 없어", "성공했습니다",
+_AFFIRMATIVE_OUTCOME = re.compile(
+    r"해결\s*(?:됐습니다|되었습니다|했습니다|하였습니다|했어요|됐어요|되었어요|된\s*상태입니다)"
+    r"|성공\s*(?:했습니다|하였습니다|했어요)"
+    r"|정상(?:적으로)?\s*(?:동작|작동)\s*(?:합니다|됩니다|했습니다|됐습니다|하고\s*있습니다|"
+    r"중입니다|(?:하는\s*것을\s*)?확인했습니다)"
+    r"|더\s*이상.{0,24}발생하지\s*(?:않습니다|않았습니다|않아요|않음을\s*확인했습니다)"
+    r"|(?:문제|오류)가\s*(?:없습니다|없었습니다|없어졌습니다)"
+)
+_AFFIRMATIVE_OPERATION_RESULT = re.compile(
+    r"(?:설치|구성|부팅|배포|접속|작업)(?:가|이|을|를)?\s*(?:정상적으로\s*)?(?:잘\s*)?"
+    r"(?:되었습니다|됐습니다|완료됐습니다|완료되었습니다|완료했습니다|완료하였음|성공했습니다)"
+)
+_OUTCOME_QUESTION = re.compile(
+    r"[?？]|나요|까요|습니까|궁금|문의\s*(?:드립니다|합니다)|알려\s*주세요|"
+    r"(?:인지|하는지|되는지|할지)(?:요)?\s*(?:[.!。]|$)",
+    re.MULTILINE,
+)
+_OUTCOME_NON_REPORT = re.compile(
+    r"가능성|추측|예상|기대|하세요|십시오|해\s*보세요|바랍니다|하면|한다면|"
+    r"(?:다고|라는)\s*(?:합니다|들었|문구|메시지)"
 )
 
 _UNRESOLVED_UPDATE_PATTERNS = (
-    re.compile(r"정상(?:적으로)?\s*(?:동작|작동)(?:하|되)?지\s*(?:않|못)"),
+    re.compile(r"정상(?:적으로)?\s*(?:동작|작동)(?:을|를)?\s*(?:하|되)?지\s*(?:않|못)"),
     re.compile(r"(?:문제|오류|장애)(?:가|이)?\s*(?:해결|사라|없어)지\s*(?:않|못)"),
     re.compile(r"(?:해결|복구|성공)(?:되|하)?지\s*(?:않|못)"),
     re.compile(r"(?:계속|여전히|아직).{0,24}(?:실패|오류|문제|장애|동작하지|작동하지)"),
@@ -314,30 +331,36 @@ def build_chat_question(
     return prompt
 
 
-def is_resolution_progress_update(value: object) -> bool:
-    """Recognize a requester's successful outcome without requiring RAG evidence for an acknowledgment."""
-    normalized = str(value or "").casefold()
-    if any(pattern.search(normalized) for pattern in _UNRESOLVED_UPDATE_PATTERNS):
+def _resolution_report_text(value: object) -> str:
+    text = re.sub(r'```.*?```|\[quote[^\]]*\].*?\[/quote\]|<blockquote\b[^>]*>.*?</blockquote>',
+                  '', str(value or ''), flags=re.S | re.I)
+    return '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('>')).strip()
+
+
+def _has_affirmative_resolution(text: str, *, include_operation_result: bool) -> bool:
+    if any(pattern.search(text) for pattern in _UNRESOLVED_UPDATE_PATTERNS):
         return False
-    return any(marker in normalized for marker in _RESOLUTION_UPDATE_MARKERS)
+    for sentence in re.split(r'(?<=[.!?。])\s+|[\r\n]+', text):
+        if _OUTCOME_QUESTION.search(sentence) or _OUTCOME_NON_REPORT.search(sentence):
+            continue
+        if _AFFIRMATIVE_OUTCOME.search(sentence) or (
+            include_operation_result and _AFFIRMATIVE_OPERATION_RESULT.search(sentence)
+        ):
+            return True
+    return False
+
+
+def is_resolution_progress_update(value: object) -> bool:
+    """An acknowledgment must not replace a new question in the current turn."""
+    text = _resolution_report_text(value)
+    return not _OUTCOME_QUESTION.search(text) and _has_affirmative_resolution(
+        text, include_operation_result=False,
+    )
 
 
 def is_confirmed_resolution_report(value: object) -> bool:
     """Recognize an affirmative human outcome, not a question, quotation or proposed fix."""
-    text = re.sub(r'```.*?```|\[quote[^\]]*\].*?\[/quote\]|<blockquote\b[^>]*>.*?</blockquote>',
-                  '', str(value or ''), flags=re.S | re.I)
-    text = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('>'))
-    if any(pattern.search(text) for pattern in _UNRESOLVED_UPDATE_PATTERNS):
-        return False
-    for sentence in re.split(r'(?<=[.!?。])\s+|[\r\n]+', text):
-        if re.search(r'\?|나요|까요|가능성|추측|예상|하세요|십시오|해\s*보세요|바랍니다|(?:하면|한다면)', sentence):
-            continue
-        if is_resolution_progress_update(sentence) or re.search(
-            r'(?:설치|구성|부팅|배포|접속|작업)(?:가|이|을|를)?\s*(?:정상적으로\s*)?(?:잘\s*)?'
-            r'(?:되었습니다|됐습니다|완료됐습니다|완료되었습니다|완료했습니다|성공했습니다)', sentence,
-        ):
-            return True
-    return False
+    return _has_affirmative_resolution(_resolution_report_text(value), include_operation_result=True)
 
 
 def resolution_progress_result(value: object) -> dict[str, Any] | None:
@@ -353,7 +376,7 @@ def resolution_progress_result(value: object) -> dict[str, Any] | None:
     summary = "조치 후 문제가 더 이상 발생하지 않는다는 결과를 확인했습니다."
     diagnoses = []
     actions = [
-        "현재 정상 동작하는 설정값을 운영 기록에 남겨 같은 유형의 네트워크를 만들 때 재사용하세요.",
+        "실제로 적용한 조치와 정상 동작을 확인한 결과를 운영 기록에 남겨 주세요.",
         "문제 해결에 기여한 답변을 해결 답변으로 선택하면 전체 대화를 Knowledge Base 문서로 정리할 수 있습니다.",
     ]
     if tag_resolution:
@@ -1608,13 +1631,7 @@ def selected_resolution_is_unverified_recommendation(
     for row in rows:
         if row.get('role') not in {'REQUESTER', 'STAFF'}:
             continue
-        body = str(row.get('content') or '').strip()
-        if not body or '?' in body or any(pattern.search(body) for pattern in _UNRESOLVED_UPDATE_PATTERNS):
-            continue
-        if is_resolution_progress_update(body) or re.search(
-            r'(?:설치|부팅|배포|구성|접속|작업)(?:가|이|을|를)?\s*(?:정상적으로\s*)?(?:완료됐|완료되었|완료했|됐습니다|되었습니다|성공했)',
-            body,
-        ):
+        if is_confirmed_resolution_report(row.get('content')):
             return False
     return True
 
