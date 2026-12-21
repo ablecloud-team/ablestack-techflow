@@ -65,6 +65,29 @@ class VersionedAssistPolicyTest(unittest.TestCase):
                                      or "일반 URL 다운로드에도 적용" in x["symbol"]
                                      for x in curated_platform_results(question)))
 
+    def test_v2k_runtime_question_keeps_env_phase_and_transfer_sources(self):
+        question = 'ablestack_v2k env 파일, --split phase1, VMware 호스트 연결이 끊기면 재시도 여부'
+        keys = feature_source_terms(question)
+        for term in ('govc.env', 'phase2', 'transfer_retry_scheduled'):
+            self.assertIn(term, keys)
+        sources = [
+            {'path': 'docs/other.md', 'content': 'VMware 호스트 연결 ablestack_v2k'},
+            {'path': 'lib/v2k/orchestrator.sh', 'content': 'govc.env phase1 phase2'},
+            {'path': 'lib/v2k/orchestrator.sh', 'content': 'compat.env phase1 phase2'},
+            {'path': 'lib/v2k/orchestrator.sh', 'content': 'govc.env phase1 phase2'},
+            {'path': 'lib/v2k/orchestrator.sh', 'content': 'govc.env phase1 phase2'},
+            {'path': 'lib/v2k/transfer_base.sh', 'content': 'transfer_retry_scheduled'},
+            {'path': 'docs/v2k/v2k_cli_guide.md', 'content': 'status and --split phase1'},
+            {'path': 'docs/v2k/v2k_manifest.md', 'content': 'compat.env phase2'},
+        ]
+        self.assertEqual(
+            {'lib/v2k/orchestrator.sh', 'lib/v2k/transfer_base.sh',
+             'docs/v2k/v2k_cli_guide.md', 'docs/v2k/v2k_manifest.md'},
+            {row['path'] for row in select_context_results(question, {'QEMU_EXEC_TOOLS_MAIN': sources})},
+        )
+        for text in ('ablestack_n2k --split phase1 재개', 'VMware bridge 연결 문제', 'v2k의 라이선스'):
+            self.assertNotIn('transfer_retry_scheduled', feature_source_terms(text))
+
     def test_latest_ccvm_directory_failure_outranks_resolved_preflight_history(self):
         question=('[Community 기술지원 제목]\nCCVM 배포 오류\n\n'
             '[참여자의 최신 추가 정보 또는 질문]\n해결되니 pcs 클러스터 호스트에 /vmconfig/ccvm 폴더생성 명령 실패가 나옵니다.\n\n'
