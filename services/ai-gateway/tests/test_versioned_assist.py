@@ -813,7 +813,7 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         headings = ["### 증상", "### 원인", "### 해결 방법", "### 추가 고려사항", "### 적용 버전"]
         self.assertTrue(all(heading in answer for heading in headings), answer)
         self.assertEqual(sorted(answer.index(heading) for heading in headings), [answer.index(heading) for heading in headings])
-        self.assertIn("- ABLESTACK Diplo", answer)
+        self.assertIn("적용 가능한 제품 버전은 확인되지 않았습니다.", answer)
         self.assertNotIn("ABLESTACK Europa", answer)
         self.assertNotIn("개선이 진행 중", answer)
         self.assertNotIn("Foo.java", answer)
@@ -835,10 +835,21 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         }) or ""
         self.assertIn("현재 근거에서 확인된 원인은 없습니다.", answer)
         self.assertIn("별도의 추가 고려사항은 확인되지 않았습니다.", answer)
-        self.assertIn("- ABLESTACK Diplo", answer)
+        self.assertIn("적용 가능한 제품 버전은 확인되지 않았습니다.", answer)
         self.assertNotIn("차기 버전", answer)
 
-    def test_application_version_lists_supported_product_without_internal_preview_assessment(self) -> None:
+    def test_mold_vm_start_selects_placement_and_path_evidence(self):
+        question = ("Mold에서 VM 시작 실패: Unable to create a deployment for VM instance. "
+                    "기본 스토리지와 L2 네트워크는 어디서 확인하나요?")
+        self.assertIn("planDeployment", feature_source_terms(question))
+        generic = {"path": "docs/genie.md", "content": "Mold VM 서비스 지원 요청"}
+        planner = {"path": "VirtualMachineManagerImpl.java", "content": "planDeployment destination"}
+        self.assertEqual(planner, relevant_results(question, [generic, planner])[0])
+        data = curated_platform_results(question)
+        self.assertTrue(any("기본 스토리지" in x["content"] and "KVM 트래픽 라벨" in x["content"] for x in data))
+        self.assertNotIn("planDeployment", feature_source_terms("Mold에서 VM 콘솔 연결이 실패합니다"))
+
+    def test_application_version_lists_reported_version_without_internal_preview_assessment(self) -> None:
         answer = format_knowledge_base({
             "state": "ANSWERED",
             "report": {
@@ -852,9 +863,9 @@ class VersionedAssistPolicyTest(unittest.TestCase):
                 "previewGuidance": "차기 버전 코드에서 개선을 확인하지 못해 제품 보완 검토가 필요합니다.",
             },
             "citations": [],
-        }) or ""
+        }, reported_version="ABLESTACK Diplo v4.7.10") or ""
         version = answer.split("### 적용 버전", 1)[1]
-        self.assertIn("- ABLESTACK Diplo", version)
+        self.assertIn("문의에 명시된 제품 버전: ABLESTACK Diplo v4.7.10", version)
         for hidden in ("현재 적용 기준", "차기 참고 기준", "ABLESTACK Europa", "제품 보완", "개선을 확인"):
             self.assertNotIn(hidden, answer)
 
@@ -1027,6 +1038,10 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         self.assertIn("### 원인", knowledge)
         self.assertIn("현재 정보만으로는 원인을 확정할 수 없습니다", knowledge)
         self.assertIn("### 적용 버전", knowledge)
+        for reported in (None, "diplo", "https://internal.example/4.7.10"):
+            kb = format_knowledge_base({"state": "ABSTAINED"}, reported_version=reported)
+            self.assertIn("적용 가능한 제품 버전은 확인되지 않았습니다.", kb)
+            self.assertNotIn("ABLESTACK Diplo", kb)
 
 
 if __name__ == "__main__":
