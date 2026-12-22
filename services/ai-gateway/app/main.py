@@ -71,7 +71,10 @@ from .store import InvalidBoundaryError, InvalidStateError, MemoryStore, NotFoun
 from .artifacts import ArtifactStore
 from .comprehensive import plan_query
 from .community import FlarumClient, conversationalize_answer, format_draft, profiles_for_tags
-from .support_intent import capability_review_spec, capability_question, prepare_capability_result
+from .support_intent import (
+    capability_review_spec, capability_question, prepare_capability_result,
+    is_component_inventory_review, component_inventory_question,
+)
 from .conversation import (
     build_conversation_question,
     build_chat_question,
@@ -821,6 +824,10 @@ def create_app(
             }
 
     def _query_comprehensive(request: ComprehensiveQueryRequest, correlation_id: str) -> dict[str, Any]:
+        if is_component_inventory_review(request.question):
+            scoped = request.model_copy(update={'question': component_inventory_question(request.question)})
+            result = _query_comprehensive_base(scoped, correlation_id)
+            return dict(result, componentInventoryReview=True, answerIntent='EXPLANATION')
         capability = capability_review_spec(request.question)
         if capability and '[기능·지원 검토]' not in request.question:
             request = request.model_copy(update={'question': capability_question(capability)})

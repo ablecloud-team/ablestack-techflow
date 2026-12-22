@@ -13,6 +13,10 @@ _PLANNED_CHANGE = re.compile(r'변경|추가|생성|허용|사용|로그인|제�
 _INCIDENT = re.compile(r'발생했|발생하였|실패했|접속이?\s*안\s*(?:됩|돼|되)|동작하지\s*않|오류가\s*발생해', re.I)
 _HOWTO = re.compile(r'(?:명령어|설정\s*방법|변경\s*방법|절차).{0,12}(?:알려|안내|설명)', re.I)
 _NUMBER = re.compile(r'^\s*(?:\d{1,2}[.)]\s*|[①②③④⑤⑥]\s*)')
+_QUESTION_WORDING = re.compile(r'는지|인지|궁금|알고\s*싶|알려\s*주|여쭙|문의', re.I)
+_CVE_ID = re.compile(r'(?<![a-z0-9_])CVE-\d{4}-\d{4,}(?![a-z0-9_])', re.I)
+_INVENTORY_SIGNAL = re.compile(r'포함|구성요소|구성\s*목록|사용\s*유무|사용\s*여부|버전|\bsbom\b|\bpackage\b', re.I)
+_DB_REVIEW = re.compile(r'\b3306\b|\bmysql\b|\bmariadb\b|db\.properties', re.I)
 _VERDICT = re.compile(r'^\s*\[(가능|불가|조건부 가능|확인 불가)\]\s*(.+)', re.S)
 _INCIDENT_REQUEST = re.compile(r'(?:발생|장애|오류)\s*(?:시각|시간)|로그.{0,24}(?:보내|제공해|올려|알려)|(?:버전|구성).{0,16}알려\s*주', re.I|re.S)
 _EXECUTION = re.compile(r'```|\b(?:sudo|systemctl|journalctl|virsh|usermod|useradd|passwd|firewall-cmd|semanage)\s', re.I)
@@ -32,6 +36,28 @@ def latest_question(value: str) -> str:
     return text
 
 
+def is_component_inventory_review(value: str) -> bool:
+    text = latest_question(value)
+    return bool(_CVE_ID.search(text) and _INVENTORY_SIGNAL.search(text) and not _INCIDENT.search(text))
+
+
+def component_inventory_question(value: str, *, limit: int = 4000) -> str:
+    policy = (
+        '\n\n[구성요소 검토 지침]\nCVE별 영향 구성요소, 제품 소스의 의존성 선언과 '
+        '실제 배포물 또는 SBOM의 포함 여부·버전을 구분하십시오. '
+        '설치된 배포물 근거가 없으면 전체 제품을 비해당으로 단정하지 말고, '
+        '설치 빌드별 확인을 기술지원센터에 안내하십시오. 장애 발생 시각이나 재현 로그는 요청하지 마십시오.'
+    )
+    budget = limit - len(policy.encode('utf-8'))
+    return latest_question(value).encode('utf-8')[:budget].decode('utf-8', errors='ignore') + policy
+
+
+def is_ccvm_database_review(value: str) -> bool:
+    text = latest_question(value)
+    return ('ccvm' in text.casefold() and bool(_DB_REVIEW.search(text))
+            and any(term in text.casefold() for term in ('차단', '방화벽', '포트 변경', 'firewall')))
+
+
 def capability_review_spec(value: str) -> CapabilitySpec | None:
     text = latest_question(str(value or ''))
     if not text or len(text.encode('utf-8')) > 2500 or not _SIGNAL.search(text):
@@ -44,7 +70,7 @@ def capability_review_spec(value: str) -> CapabilitySpec | None:
         line = line.strip()
         numbered = bool(_NUMBER.match(line))
         clean = _NUMBER.sub('', line).strip()
-        if clean and (clean.endswith(('?', '？')) or (numbered and _SIGNAL.search(clean))):
+        if clean and (clean.endswith(('?', '？')) or (numbered and (_SIGNAL.search(clean) or _QUESTION_WORDING.search(clean)))):
             items.append(clean)
     if not items and _SECURITY.search(text):
         items = [text]

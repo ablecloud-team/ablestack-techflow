@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 from typing import Any, Iterable
-from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete
+from .support_intent import (
+    MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete,
+    is_component_inventory_review, is_ccvm_database_review,
+)
 from .snapshot_evidence import is_snapshot_delete_question as _is_snapshot_delete_question
 
 
@@ -174,6 +177,14 @@ MOLD_STORAGE_SECURITY_MARKERS: tuple[str, ...] = (
     'podman', 'containers/storage', 'overlay', 'GraphDriver', 'UpperDir', 'LowerDir',
     'UID', 'GID', 'getent', 'stat', 'ccvm_bootstrap.sh', 'nfs-server.service',
     'exportfs', '/nfs/secondary', '/etc/exports',
+)
+
+COMPONENT_INVENTORY_MARKERS = (
+    "pom.xml", "dependencyManagement", "SBOM", "배포 패키지", "구성요소",
+)
+CCVM_DATABASE_REVIEW_MARKERS = (
+    "db.properties.in", "db.cloud.host", "db.cloud.port", "db.usage.host", "db.usage.port",
+    "ccvm_bootstrap.sh", "mysql", "mariadb", "3306", "Prometheus", "Exporter",
 )
 
 NETWORK_REQUEST_FAILURE_MARKERS: tuple[str, ...] = (
@@ -460,7 +471,11 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
     ):
         anchors.extend(('CubeOS', 'setup passwd sync', 'shadow password marker', 'usermod nologin',
                         'coreutils sync.c', 'User=sync', 'sync account dependency'))
-    if _is_security_capability(question):
+    if is_component_inventory_review(question):
+        anchors.extend(COMPONENT_INVENTORY_MARKERS)
+    if is_ccvm_database_review(question):
+        anchors.extend(CCVM_DATABASE_REVIEW_MARKERS)
+    if _is_security_capability(question) and not is_ccvm_database_review(question):
         anchors.extend(('security_patch.py','security_patch.sh','PermitRootLogin','wheel','pam_wheel',
                         'UpdateUserCmd','ChangeUserPassword','ChangePasswordForm','--new-port','--port-change'))
     return tuple(dict.fromkeys(anchors))
@@ -578,7 +593,11 @@ def _relevance_score(question: str, item: dict[str, Any]) -> int:
         score += sum(8 for marker in MOLD_STORAGE_SECURITY_MARKERS if marker.casefold() in searchable)
         if any(term in path for term in ('ccvm_bootstrap.sh', 'podman-inspect', 'containers-storage')):
             score += 30
-    if _is_security_capability(question):
+    if is_component_inventory_review(question):
+        score += sum(10 for term in COMPONENT_INVENTORY_MARKERS if term.casefold() in searchable)
+    if is_ccvm_database_review(question):
+        score += sum(12 for term in CCVM_DATABASE_REVIEW_MARKERS if term.casefold() in searchable)
+    if _is_security_capability(question) and not is_ccvm_database_review(question):
         path = str(item.get('path') or '').casefold()
         if any(part in path for part in ('consoleproxy','consoleaccessmanager','console.vue')):
             return 0
@@ -954,6 +973,13 @@ def format_public_answer(result: dict[str, Any]) -> str | None:
     and ask only for information that is still needed.
     """
     citations = result.get("citations") or []
+    if result.get('componentInventoryReview') and result.get('state') in {'NEEDS_INFORMATION', 'ABSTAINED'}:
+        return (
+            "현재 근거로는 문의하신 구성요소의 실제 배포물 포함 여부와 버전을 확정할 수 없습니다. "
+            "소스의 의존성 선언만으로 제품 전체의 영향 여부를 판정할 수는 없습니다. "
+            "ABLECLOUD 기술지원센터에 설치한 제품과 릴리스·빌드를 알려 주시고, 해당 표준 배포물 또는 "
+            "SBOM(소프트웨어 구성 목록)에서 CVE별 대상 구성요소와 버전을 대조해 달라고 요청해 주세요."
+        )
     if result.get('answerMode') == CAPABILITY_REVIEW_MODE:
         if not capability_result_complete(result):
             return None
