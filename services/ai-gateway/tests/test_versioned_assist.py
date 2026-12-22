@@ -858,6 +858,19 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         for hidden in ("현재 적용 기준", "차기 참고 기준", "ABLESTACK Europa", "제품 보완", "개선을 확인"):
             self.assertNotIn(hidden, answer)
 
+    def test_ccvm_menu_and_base_template_use_separate_verified_sources(self):
+        menu = "클라우드센터 구성하기 버튼이 안 뜨고 클라우드센터 연결 메뉴가 보입니다."
+        template = "CCVM을 다시 배포하려는데 ablestack-template.qcow2가 누락됐고 -back.qcow2만 있습니다."
+        self.assertIn("card-cloud-cluster-status.js", feature_source_terms(menu))
+        self.assertNotIn("ablestack-ks.cfg", feature_source_terms(menu))
+        self.assertIn("ablestack-ks.cfg", feature_source_terms(template))
+        self.assertNotIn("card-cloud-cluster-status.js", feature_source_terms(template))
+        self.assertNotIn("ablestack-ks.cfg", feature_source_terms("QCOW2 템플릿 브라우저 업로드 실패"))
+        menus = curated_platform_results(menu)
+        templates = curated_platform_results(template)
+        self.assertTrue(any("실제 기동을 확인한 결과가 아니다" in x["content"] for x in menus))
+        self.assertTrue(any("backing file" in x["content"] and "독립 백업이 아니" in x["content"] for x in templates))
+
     def test_versioned_golden_set_has_required_decision_cases(self) -> None:
         source = Path(__file__).parents[1] / "app" / "data" / "versioned-assist-golden-v1.json"
         payload = json.loads(source.read_text(encoding="utf-8"))
