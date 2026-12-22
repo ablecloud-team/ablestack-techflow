@@ -139,6 +139,29 @@ GLUE_MARKERS: tuple[str, ...] = (
     "ceph status", "ceph health detail",
 )
 
+CCVM_BOOTSTRAP_MENU_MARKERS = (
+    "bootstrap.ccvm", "ablestack.json", "card-cloud-cluster-status.js",
+    "클라우드센터 구성하기", "클라우드센터 연결",
+)
+CCVM_BASE_TEMPLATE_MARKERS = (
+    "ablestack-template.qcow2", "ablestack-template-back.qcow2", "_split.",
+    "backing file", "ablestack-ks.cfg",
+)
+
+
+def _is_ccvm_bootstrap_menu_question(question: str) -> bool:
+    text = question.casefold()
+    return (any(term in text for term in ("클라우드센터", "클라우드 센터", "ccvm"))
+            and any(term in text for term in ("구성하기", "배포 버튼", "배포버튼", "bootstrap.ccvm"))
+            and any(term in text for term in ("버튼", "메뉴", "안뜨", "안 뜨", "연결", "bootstrap.ccvm")))
+
+
+def _is_ccvm_base_template_question(question: str) -> bool:
+    text = question.casefold()
+    return ("ablestack-template" in text
+            and any(term in text for term in ("누락", "안보", "안 보", "삭제", "복구", "_split", "-back.qcow2")))
+
+
 KORAL_MARKERS: tuple[str, ...] = (
     "koral", "kubernetes", "k8s", "kubectl", "pod", "deployment", "statefulset", "daemonset",
     "kubeconfig", "control plane", "cluster", "namespace", "event",
@@ -422,6 +445,10 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
         if _ccvm_failure_stage(question) == 'DIRECTORY':
             anchors.extend(('create_ccvm_cloudinit.py', 'mkdir -p', 'tools/vmconfig/ccvm'))
         anchors.extend(CCVM_PREFLIGHT_MARKERS)
+    if _is_ccvm_bootstrap_menu_question(question):
+        anchors.extend(CCVM_BOOTSTRAP_MENU_MARKERS)
+    if _is_ccvm_base_template_question(question):
+        anchors.extend(CCVM_BASE_TEMPLATE_MARKERS)
     if _is_host_ha_eligibility_question(question):
         # Retrieval expansion only: do not rewrite a user's enum or infer the live state.
         anchors.extend(HOST_HA_ELIGIBILITY_MARKERS)
@@ -526,6 +553,10 @@ def _relevance_score(question: str, item: dict[str, Any]) -> int:
             score += 40 if 'insertscvmhost' in searchable and not directory else 8
         if path.endswith('python/vm/create_ccvm_cloudinit.py'):
             score += 48 if directory else 24
+    if _is_ccvm_bootstrap_menu_question(question):
+        score += sum(12 for term in CCVM_BOOTSTRAP_MENU_MARKERS if term.casefold() in searchable)
+    if _is_ccvm_base_template_question(question):
+        score += sum(12 for term in CCVM_BASE_TEMPLATE_MARKERS if term.casefold() in searchable)
     if _is_host_ha_eligibility_question(question):
         # Generic method/enum names alone also occur in unrelated eligibility engines.
         score += sum(8 for marker in HOST_HA_ELIGIBILITY_MARKERS
