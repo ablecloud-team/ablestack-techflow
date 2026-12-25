@@ -27,6 +27,8 @@ Poller는 Activepieces Webhook 수락만으로 게시물을 완료하지 않는�
 
 Gateway 확인 상한은 기본 180초이며 `TECHFLOW_COMMUNITY_GATEWAY_CONFIRM_TIMEOUT_SECONDS`로 조정한다. 확인 중에는 Poller 실행 루프를 점유하지 않는다. 상한을 넘긴 Pending은 `community_post_confirmation_overdue`를 기록하고 지수 간격으로 다시 제출한다. 같은 Post가 이후 성공하면 `RECOVERED`로 전환한다.
 
+공개 답변이 필요한 Post의 재제출에는 [게시물별 5회 상한](community-conversation.md)이 적용된다. 확인되지 않은 보류 항목은 `heldAnswerPosts`로 집계하며, 아직 완료된 게시물로 간주하지 않는다.
+
 질문자가 “조치 후 더 이상 발생하지 않는다”와 같이 성공 결과를 남기면 새 RAG 근거를 요구하지 않는다. Gateway는 성공 결과를 Case Turn으로 기록하고, 확인된 해결 조건·재발 방지·해결 답변 선택 안내를 결정적으로 게시한다. 실제 해결 답변이 선택되기 전까지 Conversation은 `WAITING_RESOLUTION`을 유지한다.
 
 운영 Poller의 Flarum API 주소는 내부 경로 `http://172.16.0.234`이고 사용자에게 제공하는 링크는 `https://community.ablecloud.io`다. 외부 공개 주소를 운영 서버의 수집 경로로 바꾸지 않는다.

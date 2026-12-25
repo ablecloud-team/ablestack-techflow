@@ -719,12 +719,23 @@ class CommunityPollerTests(unittest.TestCase):
                 "seenPosts": ["301"], "discussions": {"137": {"commentCount": 1}},
             }), encoding="utf-8")
 
+            calls = []
+            lose_ack = False
+
             def fake_request(url: str, **_kwargs):
                 if "/api/discussions?" in url:
                     return discussion_payload
                 if "/api/posts?" in url:
                     return posts_payload
+                if "/api/posts/412?" in url:
+                    return {"data": {"id": "412", "attributes": {}}}
                 if url == "http://activepieces.invalid/webhook":
+                    # A restarted poller must see the debit already on disk
+                    # before the downstream request can trigger generation.
+                    entry = json.loads(state_file.read_text(encoding="utf-8"))["pendingPosts"]["412"]
+                    calls.append(entry["attempts"])
+                    if lose_ack:
+                        raise TimeoutError("webhook acknowledgement lost")
                     return {}
                 if url.endswith("/v1/community/reviews/reconcile"):
                     return {"data": {"checked": 0, "approved": 0, "retried": 0, "retryFailed": 0}}
@@ -738,9 +749,32 @@ class CommunityPollerTests(unittest.TestCase):
                 poll_flarum, "request_json", side_effect=fake_request
             ), patch.object(poll_flarum, "upload_artifacts", return_value=([], [])), patch.object(
                 poll_flarum, "get_gateway_case_if_exists", return_value=None
-            ), patch.object(poll_flarum.time, "time", return_value=1000):
+            ) as gateway, patch.object(poll_flarum.time, "time", return_value=1000) as clock:
                 result = poll_flarum.run_once(state_file)
-            state = json.loads(state_file.read_text(encoding="utf-8"))
+                state = json.loads(state_file.read_text(encoding="utf-8"))
+                lose_ack = True
+                latest = state
+                cap = poll_flarum.MAX_UNCONFIRMED_ANSWER_SUBMISSIONS
+                for i in range(2, cap + 1):
+                    clock.return_value = latest["pendingPosts"]["412"]["nextRetryAt"]
+                    failed = poll_flarum.run_once(state_file)
+                    self.assertEqual(2, failed["failed"])  # confirmation overdue and acknowledgement lost
+                    latest = json.loads(state_file.read_text(encoding="utf-8"))
+                    self.assertEqual(i, latest["pendingPosts"]["412"]["attempts"])
+                clock.return_value = latest["pendingPosts"]["412"]["nextRetryAt"]
+                held = poll_flarum.run_once(state_file)
+                self.assertEqual(1, held["heldAnswerPosts"])
+                self.assertEqual(0, held["submitted"])
+                checkpoint = json.loads(state_file.read_text(encoding="utf-8"))
+                self.assertNotIn("412", checkpoint["seenPosts"])
+                self.assertEqual(clock.return_value, checkpoint["pendingPosts"]["412"]["answerRetryHeldAt"])
+                clock.return_value += 3600
+                self.assertEqual(1, poll_flarum.run_once(state_file)["heldAnswerPosts"])
+                self.assertEqual(list(range(1, cap + 1)), calls)
+                gateway.return_value = {"lastSeenPostId": "412", "state": "PUBLISHED", "publishedPostId": "413"}
+                late = poll_flarum.run_once(state_file)
+                self.assertEqual(1, late["delivered"])
+                self.assertEqual(0, late["heldAnswerPosts"])
         self.assertEqual(0, result["failed"])
         self.assertEqual(1, result["submitted"])
         self.assertEqual(1, result["pendingPosts"])
@@ -961,9 +995,26 @@ class CommunityPollerTests(unittest.TestCase):
                 poll_flarum, "get_gateway_case_if_exists", return_value=None,
             ), patch.object(poll_flarum.time, "time", return_value=1000):
                 result = poll_flarum.run_once(state_file)
-            state = json.loads(state_file.read_text(encoding="utf-8"))
+                state = json.loads(state_file.read_text(encoding="utf-8"))
+                # At the next cycle an exhausted old post must not also stop
+                # a newly arrived question.
+                self.assertEqual(["513"], submitted)
+                submitted.clear()
+                state_for_restart = json.loads(state_file.read_text(encoding="utf-8"))
+                state_for_restart["pendingPosts"]["412"].update(
+                    attempts=poll_flarum.MAX_UNCONFIRMED_ANSWER_SUBMISSIONS, nextRetryAt=950,
+                )
+                posts["138"]["data"].append({
+                    "type": "posts", "id": "514", "attributes": {"number": 2, "contentHtml": "<p>다음 질문</p>"},
+                    "relationships": {"user": {"data": {"type": "users", "id": "29"}}},
+                })
+                discussion_payload["data"][0]["attributes"]["commentCount"] = 2
+                state_file.write_text(json.dumps(state_for_restart), encoding="utf-8")
+                after = poll_flarum.run_once(state_file)
+                self.assertEqual(["514"], submitted)
+                self.assertEqual(1, after["heldAnswerPosts"])
+                self.assertEqual(1, after["submitted"])
 
-        self.assertEqual(["513"], submitted)
         self.assertEqual(1, result["submitted"])
         self.assertEqual(2, result["pendingPosts"])
         self.assertIn("412", state["pendingPosts"])
