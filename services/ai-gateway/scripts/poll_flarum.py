@@ -29,6 +29,7 @@ POLLER_FAILURE_FINGERPRINT = hashlib.sha256(b"community-poller:poll").hexdigest(
 _VERSION_SOURCE = Path(__file__).resolve().parents[1] / "app" / "__init__.py"
 _VERSION_MATCH = re.search(r'__version__\s*=\s*"([^"]+)"', _VERSION_SOURCE.read_text(encoding="utf-8"))
 POLLER_VERSION = _VERSION_MATCH.group(1) if _VERSION_MATCH else "unknown"
+MAX_UNCONFIRMED_ANSWER_SUBMISSIONS = 5
 
 
 class ContentParser(HTMLParser):
@@ -907,10 +908,23 @@ def run_once(state_path: Path, *, bootstrap_only: bool = False) -> dict:
                 if pending and pending.get('unavailableReason') in {'NOT_FOUND', 'HIDDEN'}:
                     discussion_waiting = True
                     continue
+                if pending and pending.get("answerRetryHeldAt") is not None:
+                    # Held is neither seen nor unavailable; a later confirmation
+                    # or a new post can still be handled normally.
+                    continue
                 if pending and now < int(pending.get("nextRetryAt") or 0):
                     discussion_waiting = True
                     continue
                 attempts = int((pending or {}).get("attempts") or 0)
+                require_publication = bool(event.get("responseRequested")) and not event.get("resolutionOnly", False)
+                if pending and require_publication and attempts >= MAX_UNCONFIRMED_ANSWER_SUBMISSIONS:
+                    pending["answerRetryHeldAt"] = now
+                    _write_state(state_path, seen_posts, snapshots, pending_posts, pending_resolutions, retired_posts)
+                    print(json.dumps({
+                        "event": "community_answer_retry_held",
+                        "discussionId": discussion_id, "postId": post_id, "attempts": attempts,
+                    }, separators=(",", ":")), flush=True)
+                    continue
                 if pending:
                     failed += 1
                     print(json.dumps({
@@ -926,31 +940,42 @@ def run_once(state_path: Path, *, bootstrap_only: bool = False) -> dict:
                     include_legacy_discussion_context(event, events)
                 event["correlationId"] = correlation
                 event["eventId"] = f"flarum-post-{post_id}"
+                attempt_recorded = False
                 try:
                     artifact_ids, artifact_warnings = upload_artifacts(
                         event, gateway_url, base_url, public_url, token, correlation
                     )
                     event["artifactIds"] = artifact_ids
                     event["artifactWarnings"] = artifact_warnings
-                    request_json(webhook, data=event)
                     attempts += 1
+                    submitted_at = int(time.time())
                     retry_delay = min(gateway_confirm_timeout * (2 ** min(attempts - 1, 3)), 900)
-                    pending_posts[post_id] = {
+                    delivery = {
                         "discussionId": discussion_id,
-                        "requirePublication": bool(event.get("responseRequested")) and not event.get("resolutionOnly", False),
-                        "submittedAt": now,
-                        "nextRetryAt": now + retry_delay,
+                        "requirePublication": require_publication,
+                        "submittedAt": submitted_at,
+                        "nextRetryAt": submitted_at + retry_delay,
                         "attempts": attempts,
                     }
                     if coalesced_post_ids:
-                        pending_posts[post_id]["coalescedPostIds"] = coalesced_post_ids
-                    _write_state(state_path, seen_posts, snapshots, pending_posts, pending_resolutions, retired_posts)
+                        delivery["coalescedPostIds"] = coalesced_post_ids
+                    if require_publication:
+                        # The webhook may accept a generation even if its HTTP
+                        # reply is lost. Debit the budget before sending, so a
+                        # timeout or Poller restart cannot make it a free retry.
+                        pending_posts[post_id] = delivery
+                        _write_state(state_path, seen_posts, snapshots, pending_posts, pending_resolutions, retired_posts)
+                        attempt_recorded = True
+                    request_json(webhook, data=event)
+                    if not attempt_recorded:
+                        pending_posts[post_id] = delivery
+                        _write_state(state_path, seen_posts, snapshots, pending_posts, pending_resolutions, retired_posts)
                     submitted += 1
                     discussion_waiting = True
                 except Exception as exc:
                     failed += 1
                     discussion_failed = True
-                    if pending:
+                    if pending and not attempt_recorded:
                         pending["nextRetryAt"] = now + min(30 * (2 ** min(attempts, 4)), 300)
                         pending_posts[post_id] = pending
                         _write_state(state_path, seen_posts, snapshots, pending_posts, pending_resolutions, retired_posts)
@@ -1036,6 +1061,7 @@ def run_once(state_path: Path, *, bootstrap_only: bool = False) -> dict:
         "version": POLLER_VERSION,
         "observed": len(discussions), "delivered": delivered, "submitted": submitted,
         "pendingPosts": len(pending_posts), 'retiredPosts': retired, "submittedResolutions": submitted_resolutions,
+        "heldAnswerPosts": sum(v.get("answerRetryHeldAt") is not None for v in pending_posts.values()),
         "pendingResolutions": len(pending_resolutions), "seenPosts": len(seen_posts),
         "resolutions": resolutions, "failed": failed,
         "reviewsChecked": reconciliation.get("data", {}).get("checked", 0),
