@@ -14,7 +14,8 @@ from app.platform_references import curated_platform_results
 from app.provider import ComprehensiveResponsesResult, ContextChunk, MockResponsesAdapter
 from app.store import MemoryStore
 from app.support_intent import (capability_question, capability_result_complete,
-                                capability_review_spec, prepare_capability_result)
+                                capability_review_spec, prepare_capability_result,
+                                component_inventory_question, is_component_inventory_review)
 from app.versioned_assist import feature_source_terms, format_public_answer, relevant_results
 
 
@@ -40,6 +41,55 @@ def result(actions=None, state='ANSWERED'):
 
 
 class CapabilityReviewTests(unittest.TestCase):
+    def test_ccvm_database_change_keeps_all_five_items_and_db_sources(self):
+        question = """CCVM TCP 3306 방화벽 차단이나 DB 포트 변경의 운영 영향이 궁금합니다.
+1. 차단하면 Mold와 Wall 동작에 문제가 생기는지 궁금합니다.
+2. 다른 호스트에서 이 DB에 직접 접속하는 구성 요소가 있는지 알고 싶습니다.
+3. DB 포트 변경이 지원되는 방법인지 확인해 주세요.
+4. 특정 IP만 허용하는 방식을 권장하시는지 여쭙습니다.
+5. 적용 후 점검할 서비스나 로그를 알려 주십시오."""
+        spec = capability_review_spec(question)
+        self.assertEqual(5, len(spec.items))
+        self.assertEqual(spec.items, capability_review_spec(capability_question(spec)).items)
+        self.assertTrue(spec.items[1].startswith("다른 호스트"))
+        self.assertTrue(spec.items[4].startswith("적용 후"))
+        anchors = feature_source_terms(question)
+        self.assertIn("db.properties.in", anchors)
+        self.assertIn("db.usage.port", anchors)
+        self.assertNotIn("PermitRootLogin", anchors)
+        self.assertTrue(any("루프백" in x["content"] for x in curated_platform_results(question)))
+
+    def test_cve_inventory_abstention_requests_packaging_evidence_not_incident_logs(self):
+        question = ("CVE-2026-135912와 CVE-2026-147453의 대상 구성요소가 ABLESTACK 제품에 "
+                    "포함되는지, 사용 여부 및 포함된 버전을 확인해 주세요.")
+        self.assertTrue(is_component_inventory_review(question))
+        self.assertFalse(is_component_inventory_review("CVE-2026-135912 점검 후 오류가 발생했습니다. 버전은 4.7.10입니다."))
+        self.assertIn("실제 배포물 또는 SBOM", component_inventory_question(question))
+        self.assertIn("pom.xml", feature_source_terms(question))
+        for stage in ("ABSTAINED", "NEEDS_INFORMATION"):
+            answer = format_public_answer({"state": stage, "componentInventoryReview": True})
+            self.assertIn("설치한 제품과 릴리스·빌드", answer)
+            self.assertIn("SBOM", answer)
+            self.assertNotIn("발생한 시각", answer)
+            self.assertNotIn("로그", answer)
+
+    def test_customer_cve_check_with_no_explicit_inventory_wording(self):
+        text = (
+            "고객사에서 JAVA Spring, Node.js 보안취약점 조치 관련 점검요청이 들어왔습니다. 확인 부탁드립니다.\n"
+            "CVE-2026-59484 Spring LDAP\n"
+            "CVE-2026-123882 Spring Integration\n"
+            "CVE-2026-123897 Spring Framework\n"
+            "CVE-2026-143945 Node.js"
+        )
+        self.assertTrue(is_component_inventory_review(text))
+        prompt = component_inventory_question(text)
+        for cve in ("59484", "123882", "123897", "143945"):
+            self.assertIn("CVE-2026-" + cve, prompt)
+        self.assertIn("SBOM", feature_source_terms(text))
+        self.assertFalse(is_component_inventory_review("CVE-2026-59484 보안취약점"))
+        self.assertFalse(is_component_inventory_review(text + "\n설정 방법을 알려 주세요."))
+        self.assertFalse(is_component_inventory_review(text + "\n조치 후 오류가 발생했습니다."))
+
     def test_three_questions_survive_html_number_loss_and_numbered_input(self):
         spec = capability_review_spec(QUESTION)
         self.assertEqual(3, len(spec.items))
