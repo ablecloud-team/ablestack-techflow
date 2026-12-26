@@ -73,6 +73,23 @@ class CapabilityReviewTests(unittest.TestCase):
             self.assertNotIn("발생한 시각", answer)
             self.assertNotIn("로그", answer)
 
+    def test_customer_cve_check_with_no_explicit_inventory_wording(self):
+        text = (
+            "고객사에서 JAVA Spring, Node.js 보안취약점 조치 관련 점검요청이 들어왔습니다. 확인 부탁드립니다.\n"
+            "CVE-2026-59484 Spring LDAP\n"
+            "CVE-2026-123882 Spring Integration\n"
+            "CVE-2026-123897 Spring Framework\n"
+            "CVE-2026-143945 Node.js"
+        )
+        self.assertTrue(is_component_inventory_review(text))
+        prompt = component_inventory_question(text)
+        for cve in ("59484", "123882", "123897", "143945"):
+            self.assertIn("CVE-2026-" + cve, prompt)
+        self.assertIn("SBOM", feature_source_terms(text))
+        self.assertFalse(is_component_inventory_review("CVE-2026-59484 보안취약점"))
+        self.assertFalse(is_component_inventory_review(text + "\n설정 방법을 알려 주세요."))
+        self.assertFalse(is_component_inventory_review(text + "\n조치 후 오류가 발생했습니다."))
+
     def test_three_questions_survive_html_number_loss_and_numbered_input(self):
         spec = capability_review_spec(QUESTION)
         self.assertEqual(3, len(spec.items))

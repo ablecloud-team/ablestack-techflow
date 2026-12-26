@@ -16,6 +16,8 @@ _NUMBER = re.compile(r'^\s*(?:\d{1,2}[.)]\s*|[①②③④⑤⑥]\s*)')
 _QUESTION_WORDING = re.compile(r'는지|인지|궁금|알고\s*싶|알려\s*주|여쭙|문의', re.I)
 _CVE_ID = re.compile(r'(?<![a-z0-9_])CVE-\d{4}-\d{4,}(?![a-z0-9_])', re.I)
 _INVENTORY_SIGNAL = re.compile(r'포함|구성요소|구성\s*목록|사용\s*유무|사용\s*여부|버전|\bsbom\b|\bpackage\b', re.I)
+_VULNERABILITY_AUDIT = re.compile(r'보안\s*취약점|보안\s*점검|보안\s*감사', re.I)
+_REVIEW_REQUEST = re.compile(r'(?:점검|검토|확인)\s*(?:을\s*)?(?:요청|부탁|문의|해\s*주)', re.I)
 _DB_REVIEW = re.compile(r'\b3306\b|\bmysql\b|\bmariadb\b|db\.properties', re.I)
 _VERDICT = re.compile(r'^\s*\[(가능|불가|조건부 가능|확인 불가)\]\s*(.+)', re.S)
 _INCIDENT_REQUEST = re.compile(r'(?:발생|장애|오류)\s*(?:시각|시간)|로그.{0,24}(?:보내|제공해|올려|알려)|(?:버전|구성).{0,16}알려\s*주', re.I|re.S)
@@ -38,7 +40,14 @@ def latest_question(value: str) -> str:
 
 def is_component_inventory_review(value: str) -> bool:
     text = latest_question(value)
-    return bool(_CVE_ID.search(text) and _INVENTORY_SIGNAL.search(text) and not _INCIDENT.search(text))
+    if not _CVE_ID.search(text) or _INCIDENT.search(text):
+        return False
+    if _INVENTORY_SIGNAL.search(text):
+        return True
+    # A customer's CVE audit may list components without explicitly asking
+    # for an inventory. Keep an actual incident or a procedure request outside
+    # this additional evidence-review path.
+    return bool(_VULNERABILITY_AUDIT.search(text) and _REVIEW_REQUEST.search(text) and not _HOWTO.search(text))
 
 
 def component_inventory_question(value: str, *, limit: int = 4000) -> str:
