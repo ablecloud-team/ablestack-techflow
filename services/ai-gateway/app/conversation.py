@@ -39,12 +39,17 @@ _OUTCOME_NON_REPORT = re.compile(
     r"가능성|추측|예상|기대|하세요|십시오|해\s*보세요|바랍니다|하면|한다면|"
     r"(?:다고|라는)\s*(?:합니다|들었|문구|메시지)"
 )
+_VMWARE_EXPORT_STAGE_ONLY = re.compile(
+    r"(?<![a-z0-9_])(?:ovf|ova)[^.!?\r\n]{0,30}(?:내보내기|export)"
+    r"[^.!?\r\n]{0,25}(?:성공|완료)", re.I,
+)
 
 _UNRESOLVED_UPDATE_PATTERNS = (
     re.compile(r"정상(?:적으로)?\s*(?:동작|작동)(?:을|를)?\s*(?:하|되)?지\s*(?:않|못)"),
     re.compile(r"(?:문제|오류|장애)(?:가|이)?\s*(?:해결|사라|없어)지\s*(?:않|못)"),
     re.compile(r"(?:해결|복구|성공)(?:되|하)?지\s*(?:않|못)"),
     re.compile(r"(?:계속|여전히|아직).{0,24}(?:실패|오류|문제|장애|동작하지|작동하지)"),
+    re.compile(r"실패\s*(?:가|는)?\s*(?:일어납니다|발생합니다|납니다|합니다)"),
 )
 
 FOLLOWUP_OUTCOME_INSTRUCTION = (
@@ -342,6 +347,9 @@ def _has_affirmative_resolution(text: str, *, include_operation_result: bool) ->
         return False
     for sentence in re.split(r'(?<=[.!?。])\s+|[\r\n]+', text):
         if _OUTCOME_QUESTION.search(sentence) or _OUTCOME_NON_REPORT.search(sentence):
+            continue
+        if _VMWARE_EXPORT_STAGE_ONLY.search(sentence):
+            # Export finished, not the VMware-to-KVM import that is being discussed.
             continue
         if _AFFIRMATIVE_OUTCOME.search(sentence) or (
             include_operation_result and _AFFIRMATIVE_OPERATION_RESULT.search(sentence)

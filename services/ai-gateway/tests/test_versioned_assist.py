@@ -88,6 +88,17 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         for text in ('ablestack_n2k --split phase1 재개', 'VMware bridge 연결 문제', 'v2k의 라이선스'):
             self.assertNotIn('transfer_retry_scheduled', feature_source_terms(text))
 
+    def test_vmware_import_to_kvm_prefers_post_conversion_host_source(self):
+        question = ("V2K 문의입니다. The import process failed for instance TestVM from VMware to KVM: "
+                    "Cannot invoke Object.hashCode() because key is null. OVF 내보내기까지 성공했습니다.")
+        terms = feature_source_terms(question)
+        self.assertIn("ImportConvertedInstanceCommand", terms)
+        self.assertNotIn("transfer_retry_scheduled", terms)
+        sources = curated_platform_results(question)
+        self.assertTrue(any("ConvertInstanceAnswer 성공 후" in r["content"] and "에이전트 로그" in r["content"]
+                            for r in sources))
+        self.assertNotIn("ImportConvertedInstanceCommand", feature_source_terms("v2k phase1 재시도 문의"))
+
     def test_latest_ccvm_directory_failure_outranks_resolved_preflight_history(self):
         question=('[Community 기술지원 제목]\nCCVM 배포 오류\n\n'
             '[참여자의 최신 추가 정보 또는 질문]\n해결되니 pcs 클러스터 호스트에 /vmconfig/ccvm 폴더생성 명령 실패가 나옵니다.\n\n'

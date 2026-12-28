@@ -489,6 +489,18 @@ class ConversationProgressionTest(unittest.TestCase):
         self.assertTrue(is_confirmed_resolution_report(text))
         self.assertIsNone(resolution_progress_result(text))
 
+    def test_vmware_ovf_export_is_not_a_completed_import(self) -> None:
+        for text in (
+            "VMware에서는 OVF내보내기까지 성공했습니다.",
+            "가져오는데 실패가 일어납니다. VMware에서는 OVF 내보내기까지 성공했습니다.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(resolution_progress_result(text))
+                self.assertFalse(is_confirmed_resolution_report(text))
+        self.assertTrue(is_confirmed_resolution_report(
+            "OVF 내보내기는 성공했습니다. KVM 가져오기도 정상 동작합니다."
+        ))
+
     def test_continuing_failure_is_not_treated_as_resolution(self) -> None:
         for update in (
             "조치했지만 아직 정상 동작하지 못하고 있습니다.",

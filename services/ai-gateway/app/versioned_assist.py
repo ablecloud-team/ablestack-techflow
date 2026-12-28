@@ -100,6 +100,10 @@ V2K_RUN_MARKERS: tuple[str, ...] = (
     'govc.env', 'compat.env', 'phase1', 'phase2',
     'transfer_retry_scheduled', 'incr_failed_stop_before_cutover',
 )
+VMWARE_CONVERTED_IMPORT_MARKERS: tuple[str, ...] = (
+    'The import process failed for instance', 'ImportConvertedInstanceCommand',
+    'LibvirtImportConvertedInstanceCommandWrapper', 'UnmanagedVMsManagerImpl',
+)
 
 FSFREEZE_MARKERS: tuple[str, ...] = (
     "guest-fsfreeze-freeze",
@@ -429,6 +433,10 @@ def _is_v2k_run_question(question: str) -> bool:
         )
     )
 
+def _is_vmware_converted_import_failure(question: str) -> bool:
+    text = question.casefold()
+    return 'the import process failed for instance' in text and 'from vmware to kvm' in text
+
 
 def feature_source_terms(question: str) -> tuple[str, ...]:
     """Map a user symptom to implementation terms before source retrieval."""
@@ -437,7 +445,9 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
     anchors: list[str] = []
     if _is_mold_template_upload_question(question):
         anchors.extend(MOLD_TEMPLATE_UPLOAD_MARKERS)
-    if _is_v2k_run_question(question):
+    if _is_vmware_converted_import_failure(question):
+        anchors.extend(VMWARE_CONVERTED_IMPORT_MARKERS)
+    elif _is_v2k_run_question(question):
         anchors.extend((*V2K_RUN_SOURCE_PATHS, *V2K_RUN_MARKERS))
     if _is_ccvm_preflight_question(question):
         if _ccvm_failure_stage(question) == 'DIRECTORY':
@@ -528,6 +538,8 @@ def expand_retrieval_question(question: str, *, limit: int = 4000) -> str:
 def _relevance_score(question: str, item: dict[str, Any]) -> int:
     searchable = f"{item.get('symbol') or ''}\n{item.get('path') or ''}\n{item.get('content') or ''}".casefold()
     score = sum(1 for term in _query_terms(question) if term in searchable)
+    if _is_vmware_converted_import_failure(question):
+        score += sum(14 for term in VMWARE_CONVERTED_IMPORT_MARKERS if term.casefold() in searchable)
     if _is_v2k_run_question(question):
         path = str(item.get('path') or '').casefold()
         if path.endswith(V2K_RUN_SOURCE_PATHS):

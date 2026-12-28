@@ -186,6 +186,17 @@
       "content": "VMSnapshotManagerImpl.allocVMSnapshot에서 storageStrategyFactory.getVmSnapshotStrategy(vmId, rootPoolId, snapshotMemory)가 null이면 KVM does not support the type of snapshot requested를 발생시킨다. KVM 메모리 스냅샷 전체 미지원이라는 뜻이 아니다. DefaultVMSnapshotStrategy.canHandle은 실행 중 디스크 전용 요청을 제외하고 volumeDao.findByInstance의 모든 볼륨 ImageFormat.QCOW2를 요구한다. 메모리 포함은 VM Running이어야 하며 암호화 ROOT 등 별도 제한도 있다. StorageVMSnapshotStrategy는 kvm.vmstoragesnapshot.enabled 및 !snapshotMemory 조건으로 디스크 전용 경로다. PowerFlex ScaleIOVMSnapshotStrategy는 snapshotMemory=true를 거부한다. Ceph RBD/RAW 또는 혼합 RAW 볼륨은 기본 메모리 경로의 all-QCOW2 조건을 만족하지 않는다. NFS/SharedMountPoint 등 파일 기반이라도 볼륨 형식을 실제 확인해야 하며 CLVM은 별도 제한이다. kvm.snapshot.enabled는 볼륨 스냅샷 설정이며 Guest Agent 버전이나 이 설정이 RAW 메모리 지원을 추가하지 않는다. RAM 복원이 목적이면 메모리 OFF나 VM 정지를 해결책으로 제시하지 말고 ROOT와 모든 DATA의 pool type/format만 추가 확인한다."
     },
     {
+      "entryId": "MOLD-VMWARE-KVM-IMPORT-CONVERTED-RESULT-001",
+      "authority": "VERIFIED_PRODUCT_SOURCE",
+      "reviewedBy": "codex-source-review",
+      "reviewedAt": "2026-12-28",
+      "title": "Mold VMware→KVM 변환 성공 응답 이후 가져오기 실패 구분",
+      "sourceLocator": "https://github.com/ablecloud-team/ablestack-cloud/blob/580fc27375c721bf6b5fc783695fcaf8ae95fee2/server/src/main/java/org/apache/cloudstack/vm/UnmanagedVMsManagerImpl.java#L2014-L2046",
+      "matchTerms": ["the import process failed for instance"],
+      "requiredTermGroups": [["from vmware to kvm"]],
+      "content": "공개 Diplo 소스의 외부 문구 The import process failed for instance ... from VMware to KVM은 ConvertInstanceAnswer 성공 후 가져오기 호스트에 ImportConvertedInstanceCommand를 보냈으나 그 응답이 실패한 분기다. 이는 CLI의 별도 v2k 실행 경로나 VMware OVF 내보내기 실패를 뜻하지 않는다. LibvirtImportConvertedInstanceCommandWrapper는 변환된 도메인 XML 조회, 임시 디스크의 대상 스토리지 이동 및 가져오기 정보 작성 중 예외를 잡아 요약 메시지를 반환하고, KVM 에이전트 로그에는 예외 스택을 기록한다. Object.hashCode()와 key is null만으로 어떤 키가 비었는지 확정하거나 특정 NIC·OVF 설정을 변경하지 않는다. Mold 작업 ID와 실패 시각으로 관리 서버 로그를 찾은 뒤 실제 가져오기 호스트의 KVM 에이전트 로그에서 ImportConvertedInstanceCommand와 같은 시각의 예외 스택을 대조한다. 표준 패키지 로그는 관리 서버 /var/log/cloudstack/management/management-server.log, 에이전트 /var/log/cloudstack/agent/agent.log이며 설치본이 다르면 실제 로그 위치를 확인한다. 민감정보를 제거한 최초 예외 문구와 관련 클래스·행만 기술지원센터에 전달한다. 고객 릴리스가 알려지지 않으면 공개 소스 범위로 한정하고, 작업이 끝나 대상 VM·디스크·NIC가 등록됐다는 확인 없이는 이관 완료로 보지 않는다."
+    },
+    {
       "entryId": "DIPLO-MIGRATION-UI-STORAGE-OPTIONS-001",
       "authority": "OPERATOR_APPROVED_KNOWLEDGE",
       "title": "Diplo 호스트 마이그레이션의 스토리지 필요 여부와 선택 토글",
