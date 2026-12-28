@@ -6,6 +6,7 @@ import re
 from typing import Any, Iterable
 from .support_intent import MODE as CAPABILITY_REVIEW_MODE, capability_review_spec, capability_result_complete
 from .snapshot_evidence import is_snapshot_delete_question as _is_snapshot_delete_question
+from .support_intent import is_host_smt_support_question
 
 
 CURRENT_SOURCE_PROFILES: tuple[str, ...] = (
@@ -132,6 +133,11 @@ WINDOWS_TIME_MARKERS: tuple[str, ...] = (
     "Get-Date",
     "Restart-Service",
     "UDP 123",
+)
+
+HOST_SMT_MARKERS = (
+    "Hyper-Threading", "SMT", "논리 CPU", "logical processor", "host-architecture",
+    "KVMHostInfo", "conn.nodeInfo", "hosts.cpus",
 )
 
 GLUE_MARKERS: tuple[str, ...] = (
@@ -433,6 +439,8 @@ def feature_source_terms(question: str) -> tuple[str, ...]:
         anchors.extend(GUEST_AGENT_MARKERS)
     if _is_windows_time_question(question):
         anchors.extend(WINDOWS_TIME_MARKERS)
+    if is_host_smt_support_question(question):
+        anchors.extend(HOST_SMT_MARKERS)
     if _is_glue_question(question):
         anchors.extend(GLUE_MARKERS)
     if _is_koral_question(question):
@@ -555,6 +563,8 @@ def _relevance_score(question: str, item: dict[str, Any]) -> int:
             "OFFICIAL_EXTERNAL_DOCUMENTATION", "OFFICIAL_LIVE_WEB_DOCUMENTATION",
         }:
             score += 18
+    if is_host_smt_support_question(question):
+        score += sum(10 for marker in HOST_SMT_MARKERS if marker.casefold() in searchable)
     if _is_glue_question(question):
         score += sum(6 for marker in GLUE_MARKERS if marker in searchable)
     if _is_koral_question(question):

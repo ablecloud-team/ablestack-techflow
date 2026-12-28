@@ -16,6 +16,7 @@ _NUMBER = re.compile(r'^\s*(?:\d{1,2}[.)]\s*|[①②③④⑤⑥]\s*)')
 _VERDICT = re.compile(r'^\s*\[(가능|불가|조건부 가능|확인 불가)\]\s*(.+)', re.S)
 _INCIDENT_REQUEST = re.compile(r'(?:발생|장애|오류)\s*(?:시각|시간)|로그.{0,24}(?:보내|제공해|올려|알려)|(?:버전|구성).{0,16}알려\s*주', re.I|re.S)
 _EXECUTION = re.compile(r'```|\b(?:sudo|systemctl|journalctl|virsh|usermod|useradd|passwd|firewall-cmd|semanage)\s', re.I)
+_HOST_SMT = re.compile(r'(?<![a-z0-9_])(?:hyper[\s-]*threading|smt)(?![a-z0-9_])|하이퍼\s*(?:쓰레딩|스레딩)', re.I)
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ def capability_review_spec(value: str) -> CapabilitySpec | None:
         return None
     if _INCIDENT.search(text) or _HOWTO.search(text):
         return None
+    hardware_review = is_host_smt_support_question(text)
     normalized = re.sub(r'(?<=[?？])\s+(?=\d{1,2}[.)]\s)', '\n', text)
     items = []
     for line in normalized.splitlines():
@@ -46,17 +48,24 @@ def capability_review_spec(value: str) -> CapabilitySpec | None:
         clean = _NUMBER.sub('', line).strip()
         if clean and (clean.endswith(('?', '？')) or (numbered and _SIGNAL.search(clean))):
             items.append(clean)
-    if not items and _SECURITY.search(text):
+    if not items and (_SECURITY.search(text) or hardware_review):
         items = [text]
     expected = re.search(r'(?:아래|다음)\s*(\d+)\s*(?:가지|개|항목)', text)
     if expected and int(expected[1]) != len(items):
         return None  # Never silently omit a question whose boundary was not preserved.
-    if not 1 <= len(items) <= 6 or (len(items) == 1 and not (_SECURITY.search(text) and _PLANNED_CHANGE.search(text))):
+    if not 1 <= len(items) <= 6 or (len(items) == 1 and not (
+        hardware_review or (_SECURITY.search(text) and _PLANNED_CHANGE.search(text))
+    )):
         return None
     return CapabilitySpec(text, tuple(items))
 
 
 def capability_question(spec: CapabilitySpec, *, limit: int = 4000) -> str:
+    hardware_note = (
+        ' CPU의 논리 스레드를 호스트가 인식하는 동작을 UEFI/Legacy 부팅 모드 및 특정 서버 모델의 '
+        '공식 호환 확인과 구분하십시오. 해당 CPU·펌웨어 및 CubeOS 조합의 지원 범위를 단정하지 마십시오.'
+        if is_host_smt_support_question(spec.original) else ''
+    )
     policy = (
         '\n\n[답변 형식]\n기능·지원·변경 가능 여부 문의이며 장애 진단이 아닙니다. '
         f'원문의 {len(spec.items)}개 질문을 같은 순서로 각각 답하십시오. '
@@ -68,7 +77,7 @@ def capability_question(spec: CapabilitySpec, *, limit: int = 4000) -> str:
         '진단 로그·장애 시각·버전을 먼저 요구하거나 실행 명령/재시작 순서를 제시하지 마십시오. '
         'diagnoses는 비우고 unknowns에는 확인되지 않은 지원 범위만 적으십시오. '
         '관련 없는 기능·구현 클래스는 공개 답변에 나열하지 마십시오.'
-    )
+    ) + hardware_note
     text = '[기능·지원 검토]\n[현재 문의]\n' + spec.original + policy
     if len(text.encode('utf-8')) > limit:
         # Keep every question; trim neither item count nor item text.
@@ -77,11 +86,21 @@ def capability_question(spec: CapabilitySpec, *, limit: int = 4000) -> str:
         compact = (f'\n\n[답변 형식]\n기능 지원 검토: {len(spec.items)}개 질문별 recommendedActions 한 개씩 같은 순서로 '
                    '[가능]/[불가]/[조건부 가능]/[확인 불가] 결론·근거·조건을 답하십시오. '
                    '소스 구현과 설치 버전 지원을 구분하며 미확인은 기술지원센터로 안내합니다. '
-                   '로그·장애시각·버전 요청과 실행 명령은 금지합니다. diagnoses는 비웁니다.')
+                   '로그·장애시각·버전 요청과 실행 명령은 금지합니다. diagnoses는 비웁니다.') + hardware_note
         text = '[기능·지원 검토]\n[현재 문의]\n' + '\n'.join(spec.items) + compact
     if len(text.encode('utf-8')) > limit:
         raise ValueError('capability questions exceed the requested prompt budget')
     return text
+
+
+def is_host_smt_support_question(value: str) -> bool:
+    text = latest_question(value)
+    return bool(
+        _HOST_SMT.search(text)
+        and re.search(r'BIOS|UEFI|펌웨어|Cube\s*OS|물리\s*(?:서버|호스트)|서버\s*모델|CPU', text, re.I)
+        and re.search(r'지원|호환|가능', text)
+        and not (_INCIDENT.search(text) or _HOWTO.search(text))
+    )
 
 
 def _products(text: str) -> set[str]:

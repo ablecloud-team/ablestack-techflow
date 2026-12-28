@@ -166,6 +166,17 @@ class CapabilityReviewTests(unittest.TestCase):
         self.assertNotIn('ConsoleProxy', paths)
         self.assertIn('createconsoleendpoint', feature_source_terms('Mold 콘솔 연결이 안됩니다.'))
 
+    def test_bios_hyperthreading_compatibility_is_not_boot_troubleshooting(self):
+        question = "BIOS 구성 시 Hyper-Threading 지원 및 호환 여부가 궁금합니다."
+        spec = capability_review_spec(question)
+        self.assertEqual((question,), spec.items)
+        self.assertIn("UEFI/Legacy 부팅 모드", capability_question(spec))
+        self.assertIn("hosts.cpus", feature_source_terms(question))
+        self.assertTrue(any("논리 CPU" in x["content"] for x in curated_platform_results(question)))
+        self.assertIsNone(capability_review_spec("BIOS에서 Hyper-Threading 변경 후 오류가 발생했습니다. 호환 문제인가요?"))
+        self.assertIsNone(capability_review_spec("Hyper-Threading 설정 방법을 알려 주세요. BIOS가 지원하나요?"))
+        self.assertNotIn("hosts.cpus", feature_source_terms("Legacy BIOS와 UEFI 부팅 방식이 어떻게 다른가요?"))
+
     def test_community_api_uses_all_items_and_publishes_once(self):
         adapter = MockResponsesAdapter()
         flarum = FlarumClient('http://forum', 'https://forum', None, True)
