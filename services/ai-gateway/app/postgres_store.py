@@ -1133,6 +1133,7 @@ class PostgresStore:
             "knowledgeBaseSolutionSelectedByUserId": row.get("knowledge_base_solution_selected_by_user_id"),
             "knowledgeBaseRefresh": (row.get('source_metadata') or {}).get('knowledgeBaseRefresh'),
             "knowledgeBaseRevision": (row.get('source_metadata') or {}).get('knowledgeBaseRevision'),
+            "knowledgeBaseDeferred": (row.get('source_metadata') or {}).get('knowledgeBaseDeferred'),
             "correlationId": row["correlation_id"], "createdAt": row["created_at"], "updatedAt": row["updated_at"],
         }
 
@@ -1461,6 +1462,7 @@ class PostgresStore:
             if state != 'RESOLVED' or (changed and not preserve_resolution):
                 metadata.pop('knowledgeBaseRefresh', None)
                 metadata.pop('knowledgeBaseRevision', None)
+                metadata.pop('knowledgeBaseDeferred', None)
             updated = connection.execute(
                 """UPDATE community_case SET conversation_state=%s,
                    resolved_post_id=CASE WHEN %s THEN resolved_post_id ELSE %s END,
@@ -1800,6 +1802,25 @@ class PostgresStore:
             )
             return self._community_payload(updated)
 
+    def defer_community_knowledge_base(
+        self, case_id: UUID, source_post_id: str, context_version: int,
+    ) -> dict[str, Any]:
+        with self._pool.connection() as connection:
+            row = connection.execute("SELECT * FROM community_case WHERE id=%s FOR UPDATE", (case_id,)).fetchone()
+            if not row:
+                raise NotFoundError("community case not found")
+            if (row.get("conversation_state") != "RESOLVED"
+                    or str(row.get("resolved_post_id")) != source_post_id
+                    or row.get("context_version") != context_version):
+                raise ConflictError("selected solution or context changed during KB generation")
+            metadata = dict(row.get('source_metadata') or {})
+            metadata['knowledgeBaseDeferred'] = {"sourcePostId": source_post_id, "contextVersion": context_version}
+            updated = connection.execute(
+                "UPDATE community_case SET source_metadata=%s,updated_at=now() WHERE id=%s RETURNING *",
+                (json.dumps(metadata), case_id),
+            ).fetchone()
+            return self._community_payload(updated)
+
     def mark_community_knowledge_published(
         self, case_id: UUID, answer: str, publication: dict[str, Any], idempotency_key: str,
         *, revision_source: dict[str, Any] | None = None,
@@ -1817,6 +1838,7 @@ class PostgresStore:
             if row.get("conversation_state") != "RESOLVED" or not row.get("resolved_post_id"):
                 raise InvalidStateError("knowledge base publication requires a requester or administrator resolution")
             metadata = dict(row.get('source_metadata') or {})
+            metadata.pop('knowledgeBaseDeferred', None)
             if revision_source:
                 metadata['knowledgeBaseRevision'] = revision_source
             updated = connection.execute(

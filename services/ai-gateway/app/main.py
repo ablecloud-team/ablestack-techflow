@@ -67,7 +67,7 @@ from .responses import (
 from .source_fetcher import FetchError, GitSnapshotFetcher, SnapshotFetcher
 from .source_pipeline import SourcePipeline
 from .source_registry import get_profile
-from .store import InvalidBoundaryError, InvalidStateError, MemoryStore, NotFoundError, Store, StoreError
+from .store import ConflictError, InvalidBoundaryError, InvalidStateError, MemoryStore, NotFoundError, Store, StoreError
 from .artifacts import ArtifactStore
 from .comprehensive import plan_query
 from .community import FlarumClient, conversationalize_answer, format_draft, profiles_for_tags
@@ -893,7 +893,7 @@ def create_app(
                         productVersion=request.product_version or 'diplo', artifactIds=artifact_ids,
                         locale='ko-KR', classification='D0'), correlation_id)
                     generated['attachmentFailureRecorded'] = any('[첨부 처리 안내]' in str(t.get('content')) for t in turns)
-                    answer = format_knowledge_base(generated)
+                    answer = format_knowledge_base(generated, reported_version=request.product_version)
                     if generated.get('state') != 'ANSWERED' or not answer:
                         raise RuntimeError('late KB synthesis is not ready')
                     current_source = flarum_client.visible_post_details(request.discussion_id, request.post_id)
@@ -974,7 +974,18 @@ def create_app(
                 and result.get("resolvedPostId")
             ):
                 knowledge_completed_now = False
+                current = runtime_store.get_community_case(result['caseId'])
+                if (current.get('conversationState') != 'RESOLVED'
+                        or current.get('resolvedPostId') != result.get('resolvedPostId')):
+                    return _envelope(current, correlation_id)
+                result = {**result, **current}
                 if result.get("knowledgeBaseSourcePostId") != result.get("resolvedPostId"):
+                    resolved_source_post_id = str(result['resolvedPostId'])
+                    context_version = int(result['contextVersion'])
+                    if result.get('knowledgeBaseDeferred') == {
+                        'sourcePostId': resolved_source_post_id, 'contextVersion': context_version,
+                    }:
+                        return _envelope(result, correlation_id)
                     turns = _visible_community_turns(request.discussion_id, correlation_id)
                     turns = [turn for turn in turns
                              if str(turn.get('sourcePostId')) != str(result.get('knowledgeBasePostId'))]
@@ -1019,7 +1030,21 @@ def create_app(
                     knowledge_result['recommendationOnly'] = selected_resolution_is_unverified_recommendation(
                         turns, str(result['resolvedPostId']),
                     )
-                    knowledge_answer = format_knowledge_base(knowledge_result)
+                    if knowledge_result.get('state') in {'ABSTAINED', 'NEEDS_INFORMATION'}:
+                        # Preserve the selected source; no placeholder KB or automatic re-generation.
+                        try:
+                            if (getattr(flarum_client, 'enabled', False)
+                                    and not flarum_client.knowledge_base_is_selected(request.discussion_id, resolved_source_post_id)):
+                                raise ConflictError('selected solution changed during generation')
+                            result = runtime_store.defer_community_knowledge_base(
+                                result["caseId"], resolved_source_post_id, context_version,
+                            )
+                        except (RuntimeError, InvalidBoundaryError, ConflictError) as exc:
+                            raise HTTPException(status_code=503, detail={'code': 'KNOWLEDGE_BASE_DEFER_RETRY'}) from exc
+                        _json_log('community_knowledge_base_deferred', correlationId=correlation_id,
+                                  caseId=str(result['caseId']), sourcePostId=resolved_source_post_id)
+                        return _envelope(result, correlation_id)
+                    knowledge_answer = format_knowledge_base(knowledge_result, reported_version=request.product_version)
                     if knowledge_result.get("state") == "FAILED" or not knowledge_answer:
                         raise HTTPException(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

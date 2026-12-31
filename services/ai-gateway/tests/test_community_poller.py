@@ -809,6 +809,39 @@ class CommunityPollerTests(unittest.TestCase):
         self.assertIn("412", state["seenPosts"])
         self.assertEqual(2, state["discussions"]["137"]["commentCount"])
 
+    def test_deferred_kb_requires_matching_solution_and_context_but_is_not_confirmed(self) -> None:
+        case = {"conversationState": "RESOLVED", "resolvedPostId": "703", "contextVersion": 2,
+                "knowledgeBaseDeferred": {"sourcePostId": "703", "contextVersion": 2}}
+        self.assertTrue(poll_flarum.gateway_resolution_is_deferred(case, "703"))
+        self.assertFalse(poll_flarum.gateway_resolution_is_confirmed(case, "703"))
+        self.assertFalse(poll_flarum.gateway_resolution_is_deferred(case, "702"))
+        self.assertFalse(poll_flarum.gateway_resolution_is_deferred({**case, "contextVersion": 3}, "703"))
+
+    def test_pending_deferred_resolution_is_checkpointed_without_resubmission(self) -> None:
+        case = {"conversationState": "RESOLVED", "resolvedPostId": "703", "contextVersion": 2,
+                "knowledgeBaseDeferred": {"sourcePostId": "703", "contextVersion": 2}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            path.write_text(json.dumps({"seenPosts": [], "discussions": {}, "pendingResolutions": {
+                "event": {"discussionId": "229", "sourcePostId": "703", "nextRetryAt": 1},
+            }}), encoding="utf-8")
+            def fake_request(url: str, **_kwargs):
+                if "/api/discussions?" in url:
+                    return {"data": []}
+                if url.endswith("/v1/community/reviews/reconcile"):
+                    return {"data": {}}
+                raise AssertionError(url)
+
+            with patch.object(poll_flarum, "read_secret", return_value="test-value"), patch.object(
+                poll_flarum, "request_json", side_effect=fake_request,
+            ), patch.object(poll_flarum, "get_gateway_case_if_exists", return_value=case):
+                result = poll_flarum.run_once(path)
+                later = poll_flarum.run_once(path)
+            self.assertEqual(1, result["deferredResolutions"])
+            self.assertEqual(0, result["resolutions"])
+            self.assertEqual(0, result["pendingResolutions"])
+            self.assertEqual(0, later["deferredResolutions"])
+
     def test_resolved_discussion_without_snapshot_submits_resolution_after_advanced_confirmation(self) -> None:
         discussion_payload = {
             "data": [{
