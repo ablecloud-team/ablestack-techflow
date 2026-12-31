@@ -819,6 +819,31 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         self.assertNotIn("Foo.java", answer)
         self.assertNotIn("CLOUD_DIPLO", answer)
 
+    def test_ccvm_public_diagnostic_references_preserve_only_exact_known_paths(self) -> None:
+        path = "/usr/share/cockpit/ablestack/tools/properties/ablestack.json"
+        route = "/api/v1/license"
+        self.assertIn(path, sanitize_public_text(f"구성 상태 파일은 `{path}`입니다."))
+        self.assertIn(route, sanitize_public_text(f"라이선스 API 경로는 `{route}`입니다."))
+        for other in (path + ".bak", "/private" + path, route + "/details", route + "?key=sensitive",
+                      "https://internal.example:8080" + route):
+            masked = sanitize_public_text(other)
+            self.assertNotIn(path, masked)
+            self.assertNotIn(route, masked)
+            self.assertNotIn("internal.example", masked)
+
+    def test_redacted_command_is_not_published_as_copyable_code(self) -> None:
+        for action in (
+            "호스트에서 `sudo cat /opt/internal/unverified.json`를 실행하여 상태를 확인하세요.",
+            "호스트에서 확인합니다.\n\n```bash\nsudo cat /opt/internal/unverified.json\n```",
+        ):
+            with self.subTest(action=action):
+                answer = format_public_answer({"state": "ANSWERED", "report": {
+                    "summary": "구성 상태를 확인합니다.", "recommendedActions": [action],
+                }})
+                self.assertIn("설치본에 맞는 진단 경로", answer)
+                self.assertNotIn("sudo cat", answer)
+                self.assertNotIn("제품 내부 경로", answer)
+
     def test_public_projection_does_not_replace_branch_name_inside_normal_word(self) -> None:
         answer = sanitize_public_text("DNS Domain Name Suffix를 확인합니다.", [{"branch": "main"}])
         self.assertEqual("DNS Domain Name Suffix를 확인합니다.", answer)

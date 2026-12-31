@@ -752,6 +752,14 @@ def sanitize_public_text(value: object, citations: Iterable[dict[str, Any]] = ()
     safe_operational_urls = {
         "http://ccvm-mngt:8080/": "TECHFLOW_SAFE_CCVM_HTTP_URL",
     }
+    # Fixed, published CCVM diagnostics. Preserve an exact file or bare API
+    # path, not arbitrary suffixes, host URLs, or request query strings.
+    safe_ccvm_references = {
+        "/usr/share/cockpit/ablestack/tools/properties/ablestack.json": "TECHFLOW_SAFE_CCVM_STATUS_FILE",
+        "/api/v1/license": "TECHFLOW_SAFE_CCVM_LICENSE_ROUTE",
+    }
+    for ref, token in safe_ccvm_references.items():
+        text = re.sub(rf"(?<![\w./:@-]){re.escape(ref)}(?![\w./?&#=@:-])", token, text)
     safe_system_paths = {
         "/dev/virtio-ports/org.qemu.guest_agent.0": "TECHFLOW_SAFE_QGA_CHANNEL_PATH",
         "/etc/libvirt/libvirtd.conf": "TECHFLOW_SAFE_LIBVIRTD_CONFIG_PATH",
@@ -799,6 +807,8 @@ def sanitize_public_text(value: object, citations: Iterable[dict[str, Any]] = ()
         text = text.replace(placeholder, path)
     for url, placeholder in safe_operational_urls.items():
         text = text.replace(placeholder, url)
+    for ref, token in safe_ccvm_references.items():
+        text = text.replace(token, ref)
     for token, path in container_paths.items():
         text = text.replace(token, path)
     text = text.replace(qemu_executable, '/usr/bin/qemu-img')
@@ -921,6 +931,8 @@ def _is_causal_artifact_finding(value: str) -> bool:
 
 
 _INLINE_CODE = re.compile(r"`([^`\r\n]+)`")
+_FENCED_CODE = re.compile(r"```[^`\r\n]*\r?\n(.*?)```", re.S)
+_MASKED_CLI_TARGET = re.compile(r"제품 내부 경로|내부 검토 자료|제품 내부 근거")
 _CLI_PREFIXES = (
     "sudo ", "systemctl ", "journalctl ", "ausearch ", "findmnt ", "namei ",
     "getfacl ", "matchpathcon ", "restorecon ", "virsh ", "qemu-ga ", "ls ",
@@ -945,6 +957,20 @@ def _looks_like_cli(value: str) -> bool:
 
 def _format_copyable_cli(value: str) -> str:
     """Move inline shell commands below their explanation as copy-ready blocks."""
+    if _MASKED_CLI_TARGET.search(value):
+        note = "경로가 가려진 명령 대신, 설치본에 맞는 진단 경로를 기술지원센터에서 확인해 주세요."
+        value = _FENCED_CODE.sub(
+            lambda m: note if _MASKED_CLI_TARGET.search(m.group(1)) else m.group(0), value,
+        )
+        lines = []
+        for line in value.splitlines():
+            if any(_looks_like_cli(c) and _MASKED_CLI_TARGET.search(c)
+                   for c in [line, *_INLINE_CODE.findall(line)]):
+                if note not in lines:
+                    lines.append(note)
+            else:
+                lines.append(line)
+        value = "\n".join(lines)
     # Reuse the prohibition guard already proposed in PR #163, without bringing
     # its unrelated operational-topic/retrieval changes into this repair.
     if "```" in value or re.search(
