@@ -1062,38 +1062,14 @@ def format_public_answer(result: dict[str, Any]) -> str | None:
 
 def format_knowledge_base(result: dict[str, Any], *, reported_version: str | None = None) -> str | None:
     """Render the resolved conversation as a stable Knowledge Base article body."""
+    if result.get("state") != "ANSWERED" or not result.get("report"):
+        return None
     # Retrieval uses a default Diplo profile, not a verified installation or support matrix.
     declared = (reported_version or "").strip()
     version_note = "적용 가능한 제품 버전은 확인되지 않았습니다."
     if re.fullmatch(r"(?:ABLESTACK\s+)?(?:(?:Diplo|Europa)\s+)?v?\d+\.\d+\.\d+(?:[-+][a-z0-9.-]+)?",
                     declared, re.IGNORECASE):
         version_note = f"문의에 명시된 제품 버전: {declared}. 다른 버전의 적용 여부는 확인되지 않았습니다."
-    if result.get("state") in {"NEEDS_INFORMATION", "ABSTAINED"}:
-        needed = result.get("questionsNeeded") or (result.get("plan") or {}).get("questionsNeeded") or []
-        question = simplify_public_text(result.get("userQuestion"), [])
-        lines = [
-            "### 증상",
-            f"- {question}" if question else "- 질문에 대한 추가 확인이 필요합니다.",
-            "",
-            "### 원인",
-            "- 현재 정보만으로는 원인을 확정할 수 없습니다.",
-        ]
-        if needed:
-            lines.extend(["", "### 추가로 필요한 정보", *(f"- {item}" for item in needed)])
-        lines.extend([
-            "",
-            "### 해결 방법",
-            "- 요청한 정보를 확인한 뒤 안전한 확인 순서와 해결 방법을 안내하겠습니다.",
-            "",
-            "### 추가 고려사항",
-            "- 현재까지 확인한 내용과 이후 제공되는 자료를 같은 기술지원 맥락으로 계속 검토합니다.",
-            "",
-            "### 적용 버전",
-            f"- {version_note}",
-        ])
-        return "\n".join(lines).strip()
-    if result.get("state") != "ANSWERED" or not result.get("report"):
-        return None
     report = result["report"]
     citations = result.get("citations") or []
     lines: list[str] = []

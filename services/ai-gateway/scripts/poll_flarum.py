@@ -762,6 +762,18 @@ def get_gateway_case_if_exists(gateway_url: str, discussion_id: str) -> dict | N
         raise
 
 
+def gateway_resolution_is_deferred(case: dict, source_post_id: str) -> bool:
+    """Acknowledge a manual-review checkpoint, never treat it as a published KB."""
+    checkpoint = case.get("knowledgeBaseDeferred") or {}
+    return bool(
+        source_post_id and case.get("conversationState") == "RESOLVED"
+        and str(case.get("resolvedPostId") or "") == source_post_id
+        and str(checkpoint.get("sourcePostId") or "") == source_post_id
+        and case.get("contextVersion") is not None
+        and checkpoint.get("contextVersion") == case["contextVersion"]
+    )
+
+
 def _safe_warning_filename(filename: str) -> str:
     """Reduce untrusted attachment names to a short, single-line display value."""
     basename = Path(filename.replace("\\", "/")).name
@@ -843,20 +855,29 @@ def run_once(state_path: Path, *, bootstrap_only: bool = False) -> dict:
         except Exception:
             # A transient Gateway lookup must not stop discovery of other discussions.
             continue
-    confirmed_resolution_discussions: set[str] = set()
+    checkpointed_resolution_discussions: set[str] = set()
     confirmed_resolutions = 0
+    deferred_resolutions = 0
     for resolution_key, pending in list(pending_resolutions.items()):
         discussion_id = str(pending.get("discussionId") or "")
         source_post_id = str(pending.get("sourcePostId") or "")
         try:
             case = get_gateway_case_if_exists(gateway_url, discussion_id)
-            if case and gateway_resolution_is_confirmed(case, source_post_id):
+            deferred = bool(case and gateway_resolution_is_deferred(case, source_post_id))
+            if case and (gateway_resolution_is_confirmed(case, source_post_id) or deferred):
                 resolution_snapshot = snapshots.setdefault(discussion_id, {})
                 resolution_snapshot["bestAnswerPostId"] = source_post_id
                 resolution_snapshot["bestAnswerSetAt"] = pending.get("bestAnswerSetAt")
                 pending_resolutions.pop(resolution_key, None)
-                confirmed_resolution_discussions.add(discussion_id)
-                confirmed_resolutions += 1
+                checkpointed_resolution_discussions.add(discussion_id)
+                if deferred:
+                    deferred_resolutions += 1
+                    print(json.dumps({
+                        "event": "community_resolution_kb_deferred", "discussionId": discussion_id,
+                        "sourcePostId": source_post_id,
+                    }, separators=(",", ":")), flush=True)
+                else:
+                    confirmed_resolutions += 1
         except Exception:
             continue
     delivered = confirmed + confirmed_resolutions
@@ -973,7 +994,7 @@ def run_once(state_path: Path, *, bootstrap_only: bool = False) -> dict:
                 not previous and bool(discussion.get("bestAnswerPostId"))
             )
             if resolution_changed and not bootstrap_current:
-                if discussion_id in confirmed_resolution_discussions:
+                if discussion_id in checkpointed_resolution_discussions:
                     resolution_changed = False
                 else:
                     resolution_key = resolution_event_id(discussion)
@@ -1037,6 +1058,7 @@ def run_once(state_path: Path, *, bootstrap_only: bool = False) -> dict:
         "observed": len(discussions), "delivered": delivered, "submitted": submitted,
         "pendingPosts": len(pending_posts), 'retiredPosts': retired, "submittedResolutions": submitted_resolutions,
         "pendingResolutions": len(pending_resolutions), "seenPosts": len(seen_posts),
+        "deferredResolutions": deferred_resolutions,
         "resolutions": resolutions, "failed": failed,
         "reviewsChecked": reconciliation.get("data", {}).get("checked", 0),
         "reviewsApproved": reconciliation.get("data", {}).get("approved", 0),

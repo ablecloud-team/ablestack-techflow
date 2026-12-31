@@ -102,6 +102,7 @@ class Store(Protocol):
     def mark_community_published(self, case_id: UUID, publication: dict[str, Any], idempotency_key: str) -> dict[str, Any]: ...
     def mark_community_auto_published(self, case_id: UUID, answer: str, publication: dict[str, Any], idempotency_key: str, *, correction_evidence: dict[str, Any] | None = None) -> dict[str, Any]: ...
     def mark_community_knowledge_published(self, case_id: UUID, answer: str, publication: dict[str, Any], idempotency_key: str, *, revision_source: dict[str, Any] | None = None) -> dict[str, Any]: ...
+    def defer_community_knowledge_base(self, case_id: UUID, source_post_id: str, context_version: int) -> dict[str, Any]: ...
     def cancel_community_knowledge_refresh(self, case_id: UUID, source_post_id: str, correlation_id: str) -> dict[str, Any]: ...
     def mark_community_knowledge_solution_selected(self, case_id: UUID, selection: dict[str, Any], idempotency_key: str) -> dict[str, Any]: ...
     def upsert_chat_reviewer(self, user_id: str, username: str) -> dict[str, Any]: ...
@@ -1051,6 +1052,7 @@ class MemoryStore:
                 if value.get('conversationState') != 'RESOLVED' or event_type != KB_SOLUTION_CONFIRMED_EVENT:
                     value['knowledgeBaseRefresh'] = None
                     value['knowledgeBaseRevision'] = None
+                    value.pop('knowledgeBaseDeferred', None)
                 self._community_events.append({
                     "caseId": case_id, "eventType": event_type, "actor": f"flarum:{best_user or requester or 'unknown'}",
                     "createdAt": now, "details": {
@@ -1270,6 +1272,21 @@ class MemoryStore:
             })
             return self._remember("auto_publish_community_case", idempotency_key, value)
 
+    def defer_community_knowledge_base(
+        self, case_id: UUID, source_post_id: str, context_version: int,
+    ) -> dict[str, Any]:
+        with self._lock:
+            value = self._community_cases.get(case_id)
+            if not value:
+                raise NotFoundError("community case not found")
+            if (value.get("conversationState") != "RESOLVED"
+                    or str(value.get("resolvedPostId")) != source_post_id
+                    or value.get("contextVersion") != context_version):
+                raise ConflictError("selected solution or context changed during KB generation")
+            value["knowledgeBaseDeferred"] = {"sourcePostId": source_post_id, "contextVersion": context_version}
+            value["updatedAt"] = utc_now()
+            return deepcopy(value)
+
     def mark_community_knowledge_published(
         self, case_id: UUID, answer: str, publication: dict[str, Any], idempotency_key: str,
         *, revision_source: dict[str, Any] | None = None,
@@ -1283,6 +1300,7 @@ class MemoryStore:
             if value.get("conversationState") != "RESOLVED" or not value.get("resolvedPostId"):
                 raise InvalidStateError("knowledge base publication requires a requester or administrator resolution")
             now = utc_now()
+            value.pop('knowledgeBaseDeferred', None)
             if revision_source:
                 value['knowledgeBaseRevision'] = deepcopy(revision_source)
             value.update(

@@ -1033,15 +1033,11 @@ class VersionedAssistPolicyTest(unittest.TestCase):
         self.assertIn("맥락을 유지", answer)
         self.assertNotIn("###", answer)
 
-        knowledge = format_knowledge_base({"state": "ABSTAINED", "plan": {"questionsNeeded": []}}) or ""
-        self.assertIn("### 증상", knowledge)
-        self.assertIn("### 원인", knowledge)
-        self.assertIn("현재 정보만으로는 원인을 확정할 수 없습니다", knowledge)
-        self.assertIn("### 적용 버전", knowledge)
-        for reported in (None, "diplo", "https://internal.example/4.7.10"):
-            kb = format_knowledge_base({"state": "ABSTAINED"}, reported_version=reported)
-            self.assertIn("적용 가능한 제품 버전은 확인되지 않았습니다.", kb)
-            self.assertNotIn("ABLESTACK Diplo", kb)
+        for state in ("ABSTAINED", "NEEDS_INFORMATION"):
+            for reported in (None, "diplo", "ABLESTACK Diplo v4.7.10"):
+                self.assertIsNone(format_knowledge_base({
+                    "state": state, "plan": {"questionsNeeded": ["설치 버전 확인"]},
+                }, reported_version=reported))
 
 
 if __name__ == "__main__":

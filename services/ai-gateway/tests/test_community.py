@@ -1252,6 +1252,43 @@ class CommunityTests(unittest.TestCase):
             ))
         self.assertEqual({"1", "7"}, identities)
 
+    def test_abstained_kb_keeps_the_selected_answer_and_does_not_retry(self) -> None:
+        store = MemoryStore()
+        first = {**self.payload(), "postId": "100", "postNumber": 1, "postAuthorId": "42"}
+        case = store.create_community_case(
+            first, {"draftAnswer": "기존 답변입니다.", "answerState": "ANSWERED", "citations": []},
+            "kb-defer-first", "kb-defer-first-corr",
+        )
+        store.mark_community_auto_published(
+            case["caseId"], "기존 답변입니다.",
+            {"postId": "200", "postUrl": "https://community.ablecloud.io/d/901/200"},
+            "kb-defer-auto-published",
+        )
+        flarum = FlarumClient('http://forum', 'https://forum', None, True)
+        client = TestClient(create_app(Settings(community_auto_publish_enabled=True, community_publish_enabled=True,
+            flarum_api_key_file='/unused/key', flarum_assistant_user_id_file='/unused/assistant',
+            flarum_solution_selector_user_id_file='/unused/selector'), store, flarum_client_instance=flarum))
+        payload = {**first, "resolutionOnly": True, "bestAnswerPostId": "200", "bestAnswerUserId": "42"}
+        with patch.object(flarum, 'visible_post_ids', return_value={'100', '200'}), \
+             patch.object(flarum, 'visible_post_content', return_value='기존 답변입니다.'), \
+             patch.object(flarum, 'knowledge_base_is_selected', return_value=True), \
+             patch.object(flarum, 'publish_assistant_reply') as publish, \
+             patch.object(flarum, 'update_assistant_reply') as edit, \
+             patch.object(flarum, 'select_solution') as select, \
+             patch('app.main.context_from_results', return_value=()) as context:
+            for _ in range(2):
+                response = client.post('/v1/community/cases', json=payload, headers=HEADERS)
+                self.assertEqual(201, response.status_code, response.text)
+                concise = response.json()['data']
+                self.assertEqual("200", concise['resolvedPostId'])
+                self.assertIsNone(concise['knowledgeBasePostId'])
+                self.assertEqual({"sourcePostId": "200", "contextVersion": concise['contextVersion']},
+                                 concise['knowledgeBaseDeferred'])
+            publish.assert_not_called()
+            edit.assert_not_called()
+            select.assert_not_called()
+            context.assert_called_once()
+
     def test_resolved_conversation_publishes_a_versioned_knowledge_base(self) -> None:
         store = MemoryStore()
         first = {**self.payload(), "postId": "100", "postNumber": 1, "postAuthorId": "42"}
